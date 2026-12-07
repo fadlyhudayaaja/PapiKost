@@ -1,0 +1,60 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "emulators": {
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 19199
+    },
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 18086,
+      "websocketPort": 19150
+    },
+    "ui": {
+      "enabled": false
+    },
+    "singleProjectMode": true,
+    "functions": {
+      "host": "127.0.0.1",
+      "port": 15001
+    },
+    "hub": {
+      "host": "127.0.0.1",
+      "port": 14401
+    },
+    "logging": {
+      "host": "127.0.0.1",
+      "port": 14501
+    },
+    "eventarc": {
+      "host": "127.0.0.1",
+      "port": 19299
+    },
+    "tasks": {
+      "host": "127.0.0.1",
+      "port": 19499
+    },
+    "pubsub": {
+      "host": "127.0.0.1",
+      "port": 18085
+    }
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "papikost",
+      "runtime": "nodejs22",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "test",
+        "*.log",
+        ".secret*",
+        ".env*"
+      ]
+    }
+  ]
+}
