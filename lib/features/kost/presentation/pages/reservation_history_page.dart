@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../renter/reservation/pages/booking_list.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 
@@ -44,10 +45,10 @@ class _ReservationHistoryPageState extends State<ReservationHistoryPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.scaffold,
-      appBar: AppBar(title: const Text('Riwayat Reservasi')),
-      body: _uid == null
+    return BookingTabs(
+      owner: false,
+      title: 'Riwayat Reservasi',
+      legacy: _uid == null
           ? const Center(child: Text('Silakan login untuk melihat reservasi.'))
           : StreamBuilder<List<ReservationModel>>(
               key: ValueKey(_uid),
@@ -206,6 +207,12 @@ class _ReservationCard extends StatelessWidget {
                   label: 'Dibuat',
                   value: _dateFmt.format(res.createdAt),
                 ),
+                if (res.checkOutDate case final end?)
+                  _Row(
+                    icon: Icons.event_outlined,
+                    label: 'Check-out',
+                    value: _dateFmt.format(end),
+                  ),
               ],
             ),
           ),

@@ -1,3 +1,4 @@
+if (process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18086') throw Error('Use the dedicated Firestore test emulator on port 18086');
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
@@ -10,6 +11,59 @@ import {
 } from 'firebase/firestore';
 
 let environment;
+function identity(uid, owner = false) {
+  return {
+    verificationStatus: 'MENUNGGU_VERIFIKASI', rejectionReason: null,
+    dokumen: { ktpUrl: media('identity', uid, 1), kkUrl: media('identity', uid, 2),
+      dokumenPendukungUrl: owner ? media('identity', uid, 3) : null },
+  };
+}
+test('identity submission requires own complete private references and a valid transition', async () => {
+  const uid = 'renter-a', ref = doc(database(uid), 'users', uid), pending = identity(uid);
+  await environment.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'users', uid), {verificationStatus: 'BELUM_UPLOAD'}));
+  for (const url of [null, 'https://public.example/ktp.jpg', media('ticket', uid, 1),
+      media('identity', 'renter-b', 1), pending.dokumen.kkUrl]) {
+    await assertFails(updateDoc(ref, { ...pending, dokumen: { ...pending.dokumen, ktpUrl: url } }));
+  }
+  await assertFails(updateDoc(doc(database('renter-b'), 'users', uid), pending));
+  await assertFails(updateDoc(ref, { ...pending, role: 'OWNER' }));
+  await assertSucceeds(updateDoc(ref, pending));
+  await assertFails(updateDoc(ref, { ...pending, dokumen: { ...pending.dokumen, kkUrl: media('identity', uid, 4) } }));
+  await assertFails(getDoc(doc(database('renter-b'), 'users', uid)));
+});
+
+test('public identity photos are rejected even in the applicant folder', async () => {
+  const uid = 'renter-a', ref = doc(database(uid), 'users', uid);
+  await environment.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'users', uid), {verificationStatus:'BELUM_UPLOAD'}));
+  const pending = identity(uid);
+  const base = 'https://res.cloudinary.com/u4uspioj/image/upload/v1/papikost/publicIdentity/';
+  pending.dokumen.ktpUrl = base + uid + '/12345678-1234-4321-8765-123456789abc.jpg';
+  const file = '/22345678-1234-4321-8765-123456789abc.png';
+  pending.dokumen.kkUrl = base + 'renter-b' + file;
+  await assertFails(updateDoc(ref, pending));
+  pending.dokumen.kkUrl = base + uid + file;
+  await assertFails(updateDoc(ref, pending));
+});
+
+test('rejected v2 owner must include certificate and can resubmit once', async () => {
+  const uid = 'owner-a', ref = doc(database(uid), 'users', uid);
+  await environment.withSecurityRulesDisabled(async ctx => updateDoc(doc(ctx.firestore(), 'users', uid),
+    { schemaVersion: 2, verificationStatus: 'DITOLAK', rejectionReason: 'Tidak jelas' }));
+  await assertFails(updateDoc(ref, identity(uid)));
+  await assertSucceeds(updateDoc(ref, identity(uid, true)));
+  assert.equal((await getDoc(ref)).data().rejectionReason, null);
+});
+
+test('suspended applicants and admin accounts cannot submit identity files', async () => {
+  await environment.withSecurityRulesDisabled(async ctx =>
+    updateDoc(doc(ctx.firestore(), 'users', 'renter-a'), { isActive: false }));
+  for (const uid of ['renter-a', 'admin-a']) {
+    await assertFails(updateDoc(doc(database(uid), 'users', uid), identity(uid)));
+  }
+});
+const backendBase = 'https://media.example.test';
+const media = (purpose, uid, n) =>
+  `${backendBase}/v1/media/${purpose}/${uid}/00000000-0000-4000-8000-${String(n).padStart(12, '0')}.jpg`;
 const profile = (role, name) => ({
   name, role, email: name + '@example.com', phone: '081234567890',
   isVerified: false, createdAt: Timestamp.now(), avatarUrl: null, bio: null,
@@ -27,6 +81,32 @@ const listing = (overrides = {}) => ({
 const database = (uid) => environment.authenticatedContext(
   uid, { email: uid + '@example.com' },
 ).firestore();
+
+const publicAsset = (purpose,uid) =>
+  'https://res.cloudinary.com/u4uspioj/image/upload/v1/papikost/'+purpose+'/'+uid+'/00000000-0000-4000-8000-000000000001.png';
+test('an active user can set and remove their avatar but cannot claim another avatar', async () => {
+  const ref=doc(database('renter-a'),'users','renter-a');
+  await assertFails(updateDoc(ref,{avatarUrl:publicAsset('avatar','owner-a')}));
+  await assertSucceeds(updateDoc(ref,{avatarUrl:publicAsset('avatar','renter-a')}));
+  await assertSucceeds(updateDoc(ref,{avatarUrl:null}));
+});
+test('new facility media must belong to this listing owner and the existing cloud',async()=>{
+  const ref=doc(database('owner-a'),'kost','test-facility');
+  await assertFails(setDoc(ref,listing({facilityPhotoUrl:publicAsset('facility','owner-b')})));
+  await assertFails(setDoc(ref,listing({facilityPhotoUrl:'https://example.test/image.jpg'})));
+  await assertSucceeds(setDoc(ref,listing({facilityPhotoUrl:publicAsset('facility','owner-a')})));
+});
+test('canonical identity references work before any config/media document is provisioned',async()=>{
+  const uid='renter-a';
+  await environment.withSecurityRulesDisabled(async(ctx)=>{
+    await deleteDoc(doc(ctx.firestore(),'config','media'));
+    await updateDoc(doc(ctx.firestore(),'users',uid),{verificationStatus:'BELUM_UPLOAD'});
+  });
+  const submission=identity(uid);
+  for (const key of ['ktpUrl','kkUrl']) submission.dokumen[key]=submission.dokumen[key].replace(backendBase,
+    'https://asia-southeast2-papikost-913c2.cloudfunctions.net/api');
+  await assertSucceeds(updateDoc(doc(database(uid),'users',uid),submission));
+});
 const seedKost = async (overrides = {}) => environment.withSecurityRulesDisabled(
   async (context) => setDoc(doc(context.firestore(), 'kost', 'listing-a'), listing({
     verificationStatus: 'ACC', ...overrides,
@@ -46,10 +126,11 @@ beforeEach(async () => {
   await environment.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     await Promise.all([
-      setDoc(doc(db, 'users', 'owner-a'), profile('OWNER', 'Owner A')),
-      setDoc(doc(db, 'users', 'owner-b'), profile('OWNER', 'Owner B')),
-      setDoc(doc(db, 'users', 'renter-a'), profile('RENTER', 'Renter A')),
-      setDoc(doc(db, 'users', 'renter-b'), profile('RENTER', 'Renter B')),
+      setDoc(doc(db, 'config', 'media'), { backendBase }),
+      setDoc(doc(db, 'users', 'owner-a'), {...profile('OWNER', 'Owner A'), verificationStatus: 'TERVERIFIKASI'}),
+      setDoc(doc(db, 'users', 'owner-b'), {...profile('OWNER', 'Owner B'), verificationStatus: 'TERVERIFIKASI'}),
+      setDoc(doc(db, 'users', 'renter-a'), {...profile('RENTER', 'Renter A'), verificationStatus: 'TERVERIFIKASI'}),
+      setDoc(doc(db, 'users', 'renter-b'), {...profile('RENTER', 'Renter B'), verificationStatus: 'TERVERIFIKASI'}),
       setDoc(doc(db, 'users', 'admin-a'), profile('ADMIN', 'Admin A')),
       setDoc(doc(db, 'users', 'admin-b'), profile('ADMIN', 'Admin B')),
     ]);
@@ -130,7 +211,8 @@ test('an unauthenticated visitor cannot read the catalogue', async () => {
 });
 test('a renter can read the catalogue and detail', async () => {
   await seedKost();
-  await assertSucceeds(getDocs(collection(database('renter-a'), 'kost')));
+  await assertFails(getDocs(collection(database('renter-a'), 'kost')));
+  await assertSucceeds(getDocs(query(collection(database('renter-a'), 'kost'), where('verificationStatus', '==', 'ACC'))));
   await assertSucceeds(getDoc(doc(database('renter-a'), 'kost', 'listing-a')));
 });
 test('the owner query can filter by Firebase owner UID', async () => {
@@ -210,7 +292,7 @@ test('private local photo paths cannot be published', async () => {
 });
 test('HTTPS photo URLs are accepted', async () => {
   await assertSucceeds(setDoc(doc(database('owner-a'), 'kost', 'new-kost'), listing({
-    imageUrls: ['https://example.com/kost.jpg'],
+    imageUrls: ['https://res.cloudinary.com/u4uspioj/image/upload/kost.jpg'],
   })));
 });
 test('unknown fields and forged creation timestamps are rejected', async () => {
@@ -290,6 +372,9 @@ function approve(db, id = 'reservation-a') {
     const kostRef = doc(db, 'kost', data.kostId);
     const kost = (await transaction.get(kostRef)).data();
     if (kost.availableRooms < 1) throw new Error('full');
+    if ('kapasitas' in kost && kost.availableRooms === 1) {
+      transaction.update(doc(db, 'rooms', data.kostId), {isAvailable: false});
+    }
     transaction.update(kostRef, {
       availableRooms: kost.availableRooms - 1,
       lastReservationId: id, updatedAt: serverTimestamp(),
@@ -303,6 +388,22 @@ test('a renter can submit a real reservation with its lock atomically', async ()
   await assertSucceeds(reserve(database('renter-a')));
 });
 
+test('solo application validates calendar months and total and owner can approve it', async () => {
+  await seedKost();
+  const renter = database('renter-a');
+  const date = new Date();
+  // The end of the current month is always within the booking window.
+  const start = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0));
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 3, 0));
+  end.setUTCDate(Math.min(start.getUTCDate(), end.getUTCDate()));
+  const terms = {checkInDate: Timestamp.fromDate(start), checkOutDate: Timestamp.fromDate(end), totalPrice: 2000000};
+  await assertFails(reserve(renter, {...terms, totalPrice: 1000000}));
+  await assertFails(reserve(renter, {...terms, checkOutDate: Timestamp.fromMillis(+end - 86400000)}));
+  await assertSucceeds(reserve(renter, terms));
+  await assertFails(reserve(renter, terms, 'duplicate'));
+  await assertSucceeds(approve(database('owner-a')));
+});
+
 test('pending and rejected rooms cannot be reserved until approved by admin', async () => {
   for (const verificationStatus of ['PROSES', 'TOLAK']) {
     await seedKost({verificationStatus});
@@ -313,9 +414,9 @@ test('pending and rejected rooms cannot be reserved until approved by admin', as
   await assertSucceeds(reserve(database('renter-a')));
 });
 
-test('patungan accepts the current server price divided by 3 members', async () => {
+test('new patungan requires individual invitations even with a correct legacy split price', async () => {
   await seedKost({ isSplitBillAvailable: true });
-  await assertSucceeds(reserve(database('renter-a'), {
+  await assertFails(reserve(database('renter-a'), {
     isSplitBill: true, splitMemberCount: 3, pricePerPerson: 1000000 / 3,
   }));
 });
@@ -571,7 +672,7 @@ test('a renter can report damage after a real approved reservation', async () =>
 test('a ticket can include up to three HTTPS photos', async () => {
   await seedApprovedReservation();
   await assertSucceeds(createTicket(database('renter-a'), {
-    imageUrls: ['https://example.com/1.jpg', 'https://example.com/2.jpg', 'https://example.com/3.jpg'],
+    imageUrls: [1, 2, 3].map(n => media('ticket', 'renter-a', n)),
   }));
 });
 
@@ -625,7 +726,7 @@ test('ticket validation rejects invalid text, categories, dates and photo paths'
 test('ticket queries are private and scoped by the renter or owner UID', async () => {
   await seedApprovedReservation();
   await createTicket();
-  await assertSucceeds(getDocs(query(collection(database('renter-a'), 'tickets'), where('renterId', '==', 'renter-a'))));
+  await assertSucceeds(getDocs(query(collection(database('renter-a'), 'tickets'), where('renterId', '==', 'renter-a'), where('status', 'in', ['PENDING','IN_PROGRESS','DONE']))));
   await assertSucceeds(getDocs(query(collection(database('owner-a'), 'tickets'), where('ownerId', '==', 'owner-a'))));
   await assertFails(getDocs(collection(database('renter-a'), 'tickets')));
   await assertFails(getDocs(collection(database('owner-a'), 'tickets')));
@@ -640,7 +741,7 @@ test('the reporting renter can edit pending ticket content and photos', async ()
   await createTicket();
   await assertSucceeds(updateDoc(doc(database('renter-a'), 'tickets', 'ticket-a'), {
     title: 'Lampu kamar rusak', description: 'Lampu kamar putus, perlu diganti dengan yang baru.',
-    category: 'LAINNYA', imageUrls: ['https://example.com/new.jpg'],
+    category: 'LAINNYA', imageUrls: [media('ticket', 'renter-a', 4)],
     incidentDate: Timestamp.now(), updatedAt: serverTimestamp(),
   }));
 });
@@ -751,9 +852,9 @@ const verificationData = (overrides = {}) => ({
   ownerId: 'owner-a', name: 'Owner A', email: 'Owner A@example.com', phone: '081234567890',
   ktpNumber: '1234567890123456', propertyName: 'Kost Melati',
   propertyAddress: 'Jalan Melati 10', propertyType: 'CAMPUR',
-  ktpImageUrl: 'https://example.com/ktp.jpg',
-  sertifikatImageUrl: 'https://example.com/sertifikat.jpg',
-  fotoRumahImageUrl: 'https://example.com/kost.jpg',
+  ktpImageUrl: media('verification', 'owner-a', 1),
+  sertifikatImageUrl: media('verification', 'owner-a', 2),
+  fotoRumahImageUrl: media('verification', 'owner-a', 3),
   status: 'PROSES', rejectionReason: null, reviewedBy: null, reviewedAt: null,
   submittedAt: serverTimestamp(), updatedAt: serverTimestamp(), ...overrides,
 });
@@ -777,6 +878,23 @@ test('owner submits a real verification and admin can read the queue and owner p
   await assertSucceeds(getDocs(collection(database('admin-a'), 'ownerVerifications')));
   await assertSucceeds(getDoc(doc(database('admin-a'), 'users', 'owner-a')));
   await assertSucceeds(getDoc(doc(database('owner-a'), 'ownerVerifications', 'owner-a')));
+});
+test('owner verification transaction accepts three registered encrypted files', async () => {
+  const uid='owner-a', db=database(uid), attachments={};
+  let sequence=0;
+  for(const field of ['ktpImageUrl','sertifikatImageUrl','fotoRumahImageUrl']){
+    const id='00000000-0000-4000-8000-'+String(++sequence).padStart(12,'0');
+    const public_id='papikost/sealedidentity/'+uid+'/'+id;
+    await setDoc(doc(db,'mediaUploads',id),{ownerUid:uid,purpose:'sealedidentity',public_id,
+      secure_url:'https://res.cloudinary.com/u4uspioj/image/upload/v1/'+public_id+'.png',format:'png',bytes:800,version:1,createdAt:serverTimestamp()});
+    attachments[field]='pkid1:'+uid+':'+id+':1:'+'A'.repeat(43)+'=';
+  }
+  const target=doc(db,'ownerVerifications',uid);
+  await assertSucceeds(runTransaction(db,async tx=>{
+    await tx.get(doc(db,'users',uid)); await tx.get(target);
+    tx.set(target,verificationData({...attachments,ktpNumber:'0000000000000000'}));
+  }));
+  await assertSucceeds(getDoc(doc(database('admin-a'),'ownerVerifications',uid)));
 });
 test('verification documents are private to their owner and admins', async () => {
   await submitVerification();
@@ -866,7 +984,7 @@ test('rejected owner can correct documents and resubmit with cleared audit field
   await reviewVerification(database('admin-a'), false);
   await assertFails(reviewVerification(database('admin-b'), true, { reviewedBy: 'admin-b' }));
   await assertFails(submitVerification({ reviewedBy: 'admin-a' }));
-  await assertSucceeds(submitVerification({ ktpImageUrl: 'https://example.com/clear-ktp.jpg' }));
+  await assertSucceeds(submitVerification({ ktpImageUrl: media('verification', 'owner-a', 4) }));
   await assertSucceeds(reviewVerification(database('admin-a')));
 });
 test('approved decisions cannot be overwritten, resubmitted, or deleted', async () => {
@@ -908,12 +1026,26 @@ test('reading user management does not grant account mutation privileges', async
   }
 });
 
-test('owner can submit external HTTPS image URLs with access tokens', async () => {
-  await assertSucceeds(submitVerification({
+test('new owner submissions refuse external HTTPS image URLs with access tokens', async () => {
+  await assertFails(submitVerification({
     ktpImageUrl: 'https://example.com/ktp%20pemilik.png?token=abc&alt=media',
     sertifikatImageUrl: 'https://example.com/images/certificate?id=123',
     fotoRumahImageUrl: 'https://example.com/property.webp',
   }));
+});
+test('old external attachments remain reviewable and unchanged references can be resubmitted', async () => {
+  const db = database('owner-a');
+  const old = {
+    ktpImageUrl: 'https://legacy.example/ktp.jpg', sertifikatImageUrl: 'https://legacy.example/sertifikat.jpg',
+    fotoRumahImageUrl: 'https://legacy.example/properti.jpg',
+  };
+  await environment.withSecurityRulesDisabled(async ctx =>
+    setDoc(doc(ctx.firestore(), 'ownerVerifications', 'owner-a'),
+      verificationData({ ...old, status: 'TOLAK', rejectionReason: 'Alamat perlu diperbaiki.' })));
+  await assertFails(submitVerification({ ...old, ktpImageUrl: 'https://other.example/ktp.jpg' }));
+  await assertSucceeds(submitVerification(old));
+  await assertSucceeds(reviewVerification(database('admin-a')));
+  assert.equal((await getDoc(doc(db, 'ownerVerifications', 'owner-a'))).data().ktpImageUrl, old.ktpImageUrl);
 });
 test('submission requires HTTPS URLs instead of legacy Storage references', async () => {
   for (const ktpImageUrl of [
@@ -923,4 +1055,199 @@ test('submission requires HTTPS URLs instead of legacy Storage references', asyn
     'verificationDocuments/owner-a/short/ktp.png',
     'verificationDocuments/owner-a/12345678-1234-4234-a234-123456789012/ktp.exe',
   ]) await assertFails(submitVerification({ ktpImageUrl }));
+});
+
+test('suspension denies protected profile and business access', async () => {
+  await seedKost();
+  const db = database('owner-a');
+  await environment.withSecurityRulesDisabled(async ctx =>
+    updateDoc(doc(ctx.firestore(), 'users', 'owner-a'), { isActive: false }));
+  await assertFails(getDoc(doc(db, 'users', 'owner-a')));
+  await assertFails(updateDoc(doc(db, 'users', 'owner-a'), { isActive: true }));
+  await assertFails(updateDoc(doc(db, 'users', 'owner-a'), { name: 'Edit' }));
+  await assertFails(getDoc(doc(db, 'kost', 'listing-a')));
+  await assertFails(setDoc(doc(db, 'kost', 'own'), listing()));
+});
+
+test('transition profiles can edit names but cannot grant themselves verification', async () => {
+  const uid = 'new-member';
+  const ref = doc(database(uid), 'users', uid);
+  const data = { ...profile('RENTER', uid), uid, schemaVersion: 2,
+    nama: uid, noHp: '081234567890', pekerjaan: '', kotaAsal: '', isActive: true,
+    verificationStatus: 'BELUM_UPLOAD', rejectionReason: null,
+    dokumen: { ktpUrl: null, kkUrl: null, dokumenPendukungUrl: null }, createdAt: serverTimestamp() };
+  await assertFails(setDoc(ref, { ...data, verificationStatus: 'TERVERIFIKASI' }));
+  await assertSucceeds(setDoc(ref, data));
+  await assertSucceeds(updateDoc(ref, { name: 'Nama', nama: 'Nama' }));
+  await assertFails(updateDoc(ref, { verificationStatus: 'TERVERIFIKASI' }));
+});
+
+function createRoom(db, roomChanges = {}) {
+  const k = listing({kapasitas: 2, totalRooms: 1, availableRooms: 1, isSplitBillAvailable: true});
+  const id = 'listing-a', batch = writeBatch(db);
+  batch.set(doc(db, 'kost', id), k);
+  batch.set(doc(db, 'rooms', id), {
+    id, ownerId: k.ownerId, ownerName: k.ownerName, namaKost: k.name,
+    daerah: k.city, alamat: k.address, hargaDasar: k.pricePerMonth,
+    kapasitas: k.kapasitas, fasilitas: k.facilities, fotoUrls: k.imageUrls,
+    bisaPatungan: true, isAvailable: true, createdAt: k.createdAt, ...roomChanges,
+  });
+  return batch.commit();
+}
+
+test('room metadata, moderation, capacity and final stock share one listing ID', async () => {
+  const owner = database('owner-a'), renter = database('renter-a');
+  await assertFails(createRoom(owner, {hargaDasar: 1}));
+  await assertSucceeds(createRoom(owner));
+  const room = doc(owner, 'rooms', 'listing-a'), kost = doc(owner, 'kost', 'listing-a');
+  await assertFails(updateDoc(room, {namaKost: 'stale'}));
+  await assertFails(deleteDoc(kost));
+  await assertFails(getDoc(doc(renter, 'rooms', 'listing-a')));
+  await assertFails(getDoc(doc(renter, 'kost', 'listing-a')));
+  await assertSucceeds(updateDoc(doc(database('admin-a'), 'kost', 'listing-a'), roomDecision()));
+  await assertSucceeds(getDoc(doc(renter, 'rooms', 'listing-a')));
+  await assertFails(reserve(renter, {isSplitBill: true, splitMemberCount: 4, pricePerPerson: 250000}));
+  await assertSucceeds(reserve(renter));
+  await assertSucceeds(approve(owner));
+  assert.equal((await getDoc(room)).data().isAvailable, false);
+  const batch = writeBatch(owner);
+  batch.delete(kost); batch.delete(room);
+  await assertFails(batch.commit());
+});
+
+test('only identity-verified accounts can manage listings and submit a reservation', async () => {
+  await seedKost();
+  await environment.withSecurityRulesDisabled(async ctx => {
+    for (const uid of ['owner-a', 'renter-a']) {
+      await updateDoc(doc(ctx.firestore(), 'users', uid), {verificationStatus: 'DITOLAK', isVerified: true});
+    }
+  });
+  await assertFails(createRoom(database('owner-a')));
+  await assertFails(deleteDoc(doc(database('owner-a'), 'kost', 'listing-a')));
+  await assertFails(reserve(database('renter-a')));
+});
+
+test('verified owner can edit photos and remove a vacant room atomically', async () => {
+  const db = database('owner-a'), kost = doc(db, 'kost', 'listing-a'),
+    room = doc(db, 'rooms', 'listing-a'), photos = ['https://res.cloudinary.com/u4uspioj/image/upload/kamar.jpg'];
+  await assertSucceeds(createRoom(db));
+  const changes = {imageUrls: photos, verificationStatus: 'PROSES', updatedAt: serverTimestamp()};
+  await assertFails(updateDoc(kost, changes));
+  const edit = writeBatch(db);
+  edit.update(kost, changes);
+  edit.update(room, {fotoUrls: photos});
+  await assertSucceeds(edit.commit());
+  const remove = writeBatch(db);
+  remove.delete(kost);
+  remove.delete(room);
+  await assertSucceeds(remove.commit());
+});
+
+test('a matching ID cannot overwrite another owner’s existing room', async () => {
+  await environment.withSecurityRulesDisabled(ctx =>
+    setDoc(doc(ctx.firestore(), 'rooms', 'listing-a'), {ownerId: 'owner-b'}));
+  await assertFails(createRoom(database('owner-a')));
+});
+
+test('a pending modern booking prevents a second submission from a legacy solo client',async()=>{
+  await seedKost();
+  await environment.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(),'users/renter-a/bookingLocks/listing-a'),{bookingId:'active'}));
+  await assertFails(reserve(database('renter-a')));
+});
+
+test('old route keeps history but refuses new reports outside a dated legacy reservation', async () => {
+  const before = Timestamp.fromMillis(Date.now()-86400000), later = Timestamp.fromMillis(Date.now()+86400000);
+  await seedApprovedReservation({checkInDate:before,checkOutDate:later});
+  await assertSucceeds(createTicket());
+  await seedApprovedReservation({checkInDate:before,checkOutDate:before});
+  await assertSucceeds(getDoc(doc(database('renter-a'),'tickets','ticket-a')));
+  await assertFails(setDoc(doc(database('renter-a'),'tickets','another'),ticketData()));
+  await seedApprovedReservation({checkInDate:later,checkOutDate:later});
+  await assertFails(setDoc(doc(database('renter-a'),'tickets','another'),ticketData()));
+});
+
+test('demo markers are operator-managed and readable only by their active owner', async () => {
+  const own = doc(database('renter-a'), 'demoAccounts/renter-a');
+  await assertFails(setDoc(own, {}));
+  await environment.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), 'demoAccounts/renter-a'), {}));
+  await assertSucceeds(getDoc(own));
+  await assertFails(getDoc(doc(database('owner-a'), 'demoAccounts/renter-a')));
+  await assertFails(getDocs(collection(database('renter-a'), 'demoAccounts')));
+  await environment.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), 'users/renter-a'), {isActive:false}));
+  await assertFails(getDoc(own));
+});
+
+test('solo review cards are restricted to the assigned owner while pending', async () => {
+  const card = 'reservations/demo-solo/reviewCards/renter-a';
+  const parent = 'reservations/demo-solo';
+  await environment.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await setDoc(doc(db,parent),{ownerId:'owner-a',renterId:'renter-a',status:'PENDING'});
+    await setDoc(doc(db,card),{ktp:publicAsset('demoidentity','renter-a'),kk:publicAsset('demoidentity','renter-a')});
+  });
+  await assertSucceeds(getDoc(doc(database('owner-a'),card)));
+  await assertFails(getDoc(doc(database('owner-b'),card)));
+  await assertFails(getDoc(doc(database('renter-b'),card)));
+  await assertFails(setDoc(doc(database('renter-a'),card),{ktp:'https://example.test/original.png'}));
+  await environment.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(),parent),{status:'APPROVED'}));
+  await assertFails(getDoc(doc(database('owner-a'),card)));
+});
+
+test('identity submission accepts only matching registered encrypted media and separate assets', async () => {
+  const uid='renter-a';
+  const ids=['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002'];
+  const key='A'.repeat(43)+'=';
+  const ref=(owner,id,version=1)=>['pkid1',owner,id,version,key].join(':');
+  const db=database(uid), user=doc(db,'users',uid);
+  await environment.withSecurityRulesDisabled(async ctx=>{
+    const db=ctx.firestore();
+    await updateDoc(doc(db,'users',uid),{verificationStatus:'BELUM_UPLOAD'});
+    for(const id of ids){
+      const public_id='papikost/sealedidentity/'+uid+'/'+id;
+      await setDoc(doc(db,'mediaUploads',id),{purpose:'sealedidentity',ownerUid:uid,public_id,secure_url:'https://res.cloudinary.com/u4uspioj/image/upload/v1/'+public_id+'.png'});
+    }
+  });
+  const submit=(ktp,kk)=>updateDoc(user,{verificationStatus:'MENUNGGU_VERIFIKASI',rejectionReason:null,dokumen:{ktpUrl:ktp,kkUrl:kk,dokumenPendukungUrl:null}});
+  await assertFails(submit(ref('renter-b',ids[0]),ref(uid,ids[1])));
+  await assertFails(submit(ref(uid,ids[0],2),ref(uid,ids[1])));
+  await assertFails(submit(ref(uid,ids[0]),ref(uid,ids[0]).replace(key,'B'.repeat(43)+'=')));
+  await assertSucceeds(submit(ref(uid,ids[0]),ref(uid,ids[1])));
+  await assertFails(getDoc(doc(database('owner-b'),'users',uid)));
+});
+
+test('owner can submit three encrypted identity files but cannot reuse the KTP as a certificate', async () => {
+  const uid='owner-a', db=database(uid), profileRef=doc(db,'users',uid);
+  const ids=[1,2,3].map(n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0'));
+  await environment.withSecurityRulesDisabled(async ctx=>{
+    const db=ctx.firestore();
+    await updateDoc(doc(db,'users',uid),{verificationStatus:'BELUM_UPLOAD'});
+    for(const id of ids){
+      const secure_url='https://res.cloudinary.com/u4uspioj/image/upload/v1/papikost/sealedidentity/'+uid+'/'+id+'.png';
+      await setDoc(doc(db,'mediaUploads',id),{ownerUid:uid,purpose:'sealedidentity',secure_url});
+    }
+  });
+  const [ktpUrl,kkUrl,certificate]=ids.map(id=>'pkid1:'+uid+':'+id+':1:'+'A'.repeat(43)+'=');
+  const submit=dokumenPendukungUrl=>updateDoc(profileRef,{dokumen:{ktpUrl,kkUrl,dokumenPendukungUrl},verificationStatus:'MENUNGGU_VERIFIKASI',rejectionReason:null});
+  await assertFails(submit(ktpUrl.replace('A'.repeat(43),'B'.repeat(43))));
+  await assertSucceeds(submit(certificate));
+});
+
+test('registered media binds the sender, purpose, version and access scope', async () => {
+  const id = '00000000-0000-4000-8000-000000000090';
+  for (const [uid, purpose, allowed] of [
+    ['owner-a','kost',true], ['renter-a','kost',false],
+    ['renter-a','ticket',true], ['admin-a','avatar',true],
+  ]) {
+    const path = 'papikost/'+purpose+'/'+uid+'/'+id;
+    const record = {ownerUid:uid,purpose,public_id:path,format:'png',bytes:512,version:1,
+      secure_url:'https://res.cloudinary.com/u4uspioj/image/upload/v1/'+path+'.png',createdAt:serverTimestamp()};
+    const ref = doc(database(uid),'mediaUploads',id);
+    await assertFails(setDoc(ref,{...record,version:2}));
+    if (!allowed) { await assertFails(setDoc(ref,record)); continue; }
+    await assertSucceeds(setDoc(ref,record));
+    await assertSucceeds(getDoc(ref));
+    await assertFails(getDoc(doc(database('owner-b'),'mediaUploads',id)));
+    await assertFails(updateDoc(ref,{bytes:400}));
+    await environment.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(),'mediaUploads',id)));
+  }
 });

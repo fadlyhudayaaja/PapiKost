@@ -2,14 +2,22 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'package:flutter/foundation.dart';
+import '../../core/config/local_firebase.dart';
+import '../../core/config/cloudinary_config.dart';
+
 import '../models/user_model.dart';
 import 'auth_repository.dart';
 
 class AdminUserRepository {
-  AdminUserRepository({FirebaseFirestore? firestore}) : _override = firestore;
+  AdminUserRepository({
+    FirebaseFirestore? firestore,
+    this.config = CloudinaryConfig.environment,
+  }) : _override = firestore;
+  final CloudinaryConfig config;
   static final instance = AdminUserRepository();
   final FirebaseFirestore? _override;
-  FirebaseFirestore get _firestore => _override ?? FirebaseFirestore.instance;
+  FirebaseFirestore get _firestore => _override ?? appFirestore;
 
   List<UserModel> _decode(QuerySnapshot<Map<String, dynamic>> snapshot) {
     final users = snapshot.docs
@@ -30,6 +38,7 @@ class AdminUserRepository {
   }
 
   static String errorMessage(Object error) {
+    if (error is AuthFailure) return error.message;
     if (error is TimeoutException) {
       return 'Belum mendapat respons server. Periksa koneksi lalu coba lagi.';
     }
@@ -47,7 +56,79 @@ class AdminUserRepository {
     if (error is FormatException || error is TypeError) {
       return 'Ada profil pengguna yang belum lengkap. Periksa field profil di Firestore.';
     }
-    if (error is AuthFailure) return error.message;
     return 'Gagal memuat pengguna. Silakan coba lagi.';
+  }
+
+  Stream<List<UserModel>> applicants(String role) => _firestore
+      .collection('users')
+      .where('role', isEqualTo: role)
+      .where('verificationStatus', isNotEqualTo: 'BELUM_UPLOAD')
+      .snapshots(includeMetadataChanges: true)
+      .where((snapshot) => !snapshot.metadata.isFromCache)
+      .map(_decode);
+
+  Stream<UserModel?> applicant(String uid) => _firestore
+      .collection('users')
+      .doc(uid)
+      .snapshots(includeMetadataChanges: true)
+      .where((s) => !s.metadata.isFromCache)
+      .map((s) => s.exists ? UserModel.fromFirestore(s.id, s.data()!) : null);
+
+  Future<void> review(
+    UserModel applicant, {
+    required bool approve,
+    String reason = '',
+  }) async {
+    final message = reason.trim();
+    if (!approve && (message.isEmpty || message.length > 500)) {
+      throw const AuthFailure('Isi alasan penolakan, maksimal 500 karakter.');
+    }
+    final ref = _firestore.collection('users').doc(applicant.id);
+    final notice = _firestore.collection('notifications').doc();
+    await _firestore.runTransaction((tx) async {
+      final data = (await tx.get(ref)).data();
+      if (data == null ||
+          data['verificationStatus'] != 'MENUNGGU_VERIFIKASI' ||
+          data['isActive'] == false ||
+          data['reviewNoticeId'] != applicant.reviewNoticeId ||
+          !mapEquals(data['dokumen'] as Map?, applicant.dokumen)) {
+        throw const AuthFailure(
+          'Pengajuan berubah. Buka kembali detail terbaru.',
+        );
+      }
+      tx.update(ref, {
+        'verificationStatus': approve ? 'TERVERIFIKASI' : 'DITOLAK',
+        'rejectionReason': approve ? null : message,
+        'reviewNoticeId': notice.id,
+      });
+      tx.set(notice, {
+        'id': notice.id,
+        'recipientUid': applicant.id,
+        'referenceId': applicant.id,
+        'type': 'VERIFIKASI_BERKAS',
+        'title': approve ? 'Berkas disetujui' : 'Berkas perlu diperbaiki',
+        'message': approve ? 'Verifikasi dokumen Anda selesai.' : message,
+        'isRead': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    });
+  }
+
+  Future<void> setActive(String uid, bool active) async {
+    final actor = appAuth.currentUser?.uid;
+    if (actor == null || actor == uid) {
+      throw const AuthFailure('Tindakan akun tidak diizinkan.');
+    }
+    final users = _firestore.collection('users');
+    await _firestore.runTransaction((tx) async {
+      final admin = (await tx.get(users.doc(actor))).data();
+      final target = await tx.get(users.doc(uid));
+      if (admin?['role'] != 'ADMIN' ||
+          admin?['isActive'] == false ||
+          !target.exists) {
+        throw const AuthFailure('Akun atau hak akses telah berubah.');
+      }
+      tx.update(target.reference, {'isActive': active});
+    });
   }
 }

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../../data/repositories/booking_repository.dart';
+import 'booking_review_page.dart';
+import '../../../renter/reservation/pages/booking_list.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 
@@ -17,10 +20,10 @@ class ReservationManagementPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<OwnerProvider>();
 
-    return Scaffold(
-      backgroundColor: AppColors.scaffold,
-      appBar: AppBar(title: const Text('Manajemen Reservasi')),
-      body: RefreshIndicator(
+    return BookingTabs(
+      owner: true,
+      title: 'Manajemen Reservasi',
+      legacy: RefreshIndicator(
         color: AppColors.primary,
         onRefresh: () => provider.fetchReservations(),
         child: provider.reservationLoading
@@ -174,13 +177,19 @@ class _ReservationCard extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             child: Column(
               children: [
-                _InfoRow(
+                _RowItem(
                   icon: Icons.calendar_month_rounded,
                   label: 'Check-in',
                   value: dateFmt.format(reservation.checkInDate),
                 ),
+                if (reservation.checkOutDate case final end?)
+                  _RowItem(
+                    icon: Icons.event_outlined,
+                    label: 'Check-out',
+                    value: dateFmt.format(end),
+                  ),
                 const SizedBox(height: 8),
-                _InfoRow(
+                _RowItem(
                   icon: Icons.payments_outlined,
                   label: 'Tipe Sewa',
                   value: reservation.isSplitBill
@@ -191,7 +200,7 @@ class _ReservationCard extends StatelessWidget {
                       : AppColors.grey800,
                 ),
                 const SizedBox(height: 8),
-                _InfoRow(
+                _RowItem(
                   icon: Icons.attach_money_rounded,
                   label: 'Total',
                   value: currencyFmt.format(reservation.totalPrice),
@@ -200,7 +209,7 @@ class _ReservationCard extends StatelessWidget {
                 if (reservation.isSplitBill &&
                     reservation.pricePerPerson != null) ...[
                   const SizedBox(height: 8),
-                  _InfoRow(
+                  _RowItem(
                     icon: Icons.person_outline_rounded,
                     label: 'Per Orang',
                     value: currencyFmt.format(reservation.pricePerPerson),
@@ -241,6 +250,43 @@ class _ReservationCard extends StatelessWidget {
             ),
           ),
 
+          if (isPending && !reservation.isSplitBill)
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () {
+                      final start = reservation.checkInDate.toUtc();
+                      final end = reservation.checkOutDate?.toUtc();
+                      final months = end == null
+                          ? 0
+                          : (end.year - start.year) * 12 +
+                                end.month -
+                                start.month;
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => BookingReviewPage(
+                            owner: reservation.ownerId,
+                            booking: BookingSummary(
+                              fromReservation: true,
+                              id: reservation.id,
+                              name: reservation.kostName,
+                              renter: reservation.renterName,
+                              status: 'MENUNGGU_OWNER',
+                              people: 1,
+                              months: months,
+                              monthlyShare:
+                                  reservation.totalPrice /
+                                  (months > 0 ? months : 1),
+                              start: start,
+                              end: end,
+                              notes: reservation.notes ?? '',
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+              child: const Text('Lihat biodata dan dokumen'),
+            ),
           // Action Buttons (hanya jika pending)
           if (isPending) ...[
             const Divider(height: 1),
@@ -280,13 +326,13 @@ class _ReservationCard extends StatelessWidget {
   }
 }
 
-class _InfoRow extends StatelessWidget {
+class _RowItem extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
   final Color? valueColor;
 
-  const _InfoRow({
+  const _RowItem({
     required this.icon,
     required this.label,
     required this.value,

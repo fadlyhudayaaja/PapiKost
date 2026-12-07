@@ -536,7 +536,7 @@ class _DocCard extends StatelessWidget {
           ),
           GestureDetector(
             onTap: () => _viewFullImage(context),
-            child: VerificationDocumentImage(reference: url, height: 180),
+            child: VerificationDocumentImage(reference: url, height: 180, private: true),
           ),
         ],
       ),
@@ -567,6 +567,7 @@ class _DocCard extends StatelessWidget {
               maxScale: 5,
               child: VerificationDocumentImage(
                 reference: url,
+                private: true,
                 height: MediaQuery.sizeOf(context).height * 0.65,
               ),
             ),

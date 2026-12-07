@@ -1,4 +1,5 @@
 import 'package:papikost_mobile/core/widgets/url_image.dart';
+import '../../../../core/config/cloudinary_config.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -89,7 +90,7 @@ class _OwnerTicketPageState extends State<OwnerTicketPage>
           ? ListView.builder(
               padding: const EdgeInsets.all(16),
               itemCount: 4,
-              itemBuilder: (_, __) => const Padding(
+              itemBuilder: (_, _) => const Padding(
                 padding: EdgeInsets.only(bottom: 12),
                 child: ListItemShimmer(),
               ),
@@ -323,18 +324,21 @@ class _OwnerTicketCard extends StatelessWidget {
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: ticket.imageUrls.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
                   itemBuilder: (context, i) {
                     return GestureDetector(
                       onTap: () => _viewImage(context, ticket.imageUrls[i]),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(8),
                         child: UrlImage(
+                          requirePrivate: !CloudinaryConfig.isPublicTicket(
+                            ticket.imageUrls[i],
+                          ),
                           imageUrl: ticket.imageUrls[i],
                           width: 90,
                           height: 90,
                           fit: BoxFit.cover,
-                          placeholder: (_, __) =>
+                          placeholder: (_, _) =>
                               const ShimmerBox(width: 90, height: 90),
                         ),
                       ),
@@ -502,7 +506,11 @@ class _OwnerTicketCard extends StatelessWidget {
         backgroundColor: Colors.transparent,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: UrlImage(imageUrl: url, fit: BoxFit.contain),
+          child: UrlImage(
+            requirePrivate: !CloudinaryConfig.isPublicTicket(url),
+            imageUrl: url,
+            fit: BoxFit.contain,
+          ),
         ),
       ),
     );
@@ -519,35 +527,21 @@ class _OwnerTicketCard extends StatelessWidget {
     }
   }
 
-  Color _getCategoryColor(String cat) {
-    switch (cat) {
-      case 'AIR':
-        return const Color(0xFF0288D1);
-      case 'LISTRIK':
-        return const Color(0xFFF57F17);
-      case 'MEBEL':
-        return const Color(0xFF6D4C41);
-      case 'STRUKTUR':
-        return const Color(0xFF37474F);
-      default:
-        return AppColors.grey500;
-    }
-  }
+  Color _getCategoryColor(String cat) => switch (cat) {
+    'AIR' => AppColors.catAir,
+    'LISTRIK' => AppColors.catListrik,
+    'MEBEL' => AppColors.catMebel,
+    'STRUKTUR' => AppColors.catStruktur,
+    _ => AppColors.catLainnya,
+  };
 
-  IconData _getCategoryIcon(String cat) {
-    switch (cat) {
-      case 'AIR':
-        return Icons.water_drop_rounded;
-      case 'LISTRIK':
-        return Icons.bolt_rounded;
-      case 'MEBEL':
-        return Icons.weekend_rounded;
-      case 'STRUKTUR':
-        return Icons.foundation_rounded;
-      default:
-        return Icons.build_outlined;
-    }
-  }
+  IconData _getCategoryIcon(String cat) => switch (cat) {
+    'AIR' => Icons.water_drop_rounded,
+    'LISTRIK' => Icons.bolt_rounded,
+    'MEBEL' => Icons.chair_rounded,
+    'STRUKTUR' => Icons.foundation_rounded,
+    _ => Icons.build_outlined,
+  };
 
   Map<String, String> get labels => {
     AppConstants.ticketStatusPending: 'Menunggu',

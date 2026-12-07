@@ -8,6 +8,7 @@ import '../../../../data/models/reservation_model.dart';
 import '../../../../data/models/ticket_model.dart';
 import '../../../../data/models/user_model.dart';
 import '../../../../data/repositories/kost_repository.dart';
+import '../../../../data/repositories/booking_repository.dart';
 import '../../../../data/repositories/reservation_repository.dart';
 import '../../../../data/repositories/ticket_repository.dart';
 
@@ -36,6 +37,7 @@ class OwnerProvider extends ChangeNotifier {
     KostRepository? repository,
     ReservationRepository? reservationRepository,
     TicketRepository? ticketRepository,
+    this.bookingRepository,
   }) : _repository = repository ?? KostRepository.instance,
        _reservationRepository =
            reservationRepository ?? ReservationRepository.instance,
@@ -43,6 +45,7 @@ class OwnerProvider extends ChangeNotifier {
   final KostRepository _repository;
   final ReservationRepository _reservationRepository;
   final TicketRepository _ticketRepository;
+  final BookingRepository? bookingRepository;
   StreamSubscription<List<TicketModel>>? _ticketSubscription;
   bool _ticketLoading = false;
   String? _ticketError;
@@ -61,6 +64,8 @@ class OwnerProvider extends ChangeNotifier {
   bool _isSubmitting = false;
   bool _kostLoading = false;
 
+  bool get canManageRooms =>
+      _user?.role == AppConstants.roleOwner && _user!.hasVerifiedIdentity;
   OwnerStats? get stats => _stats;
   List<ReservationModel> get reservations => List.unmodifiable(_reservations);
   List<TicketModel> get tickets => List.unmodifiable(_tickets);
@@ -82,7 +87,9 @@ class OwnerProvider extends ChangeNotifier {
   // Dipanggil ProxyProvider: bersihkan data sebelum akun berikutnya digunakan.
   void bindUser(UserModel? user) {
     if (_user?.id == user?.id && _user?.role == user?.role) {
+      final wasAllowed = canManageRooms;
       _user = user;
+      if (canManageRooms != wasAllowed) notifyListeners();
       return;
     }
     _user = user;
@@ -281,11 +288,14 @@ class OwnerProvider extends ChangeNotifier {
     required double pricePerMonth,
     required String type,
     required int totalRooms,
+    int? capacity,
     required bool isSplitBillAvailable,
     required List<String> facilities,
     String? description,
     String? photoUrl,
+    String? facilityPhotoUrl,
   }) {
+    if (!canManageRooms) return Future.value(false);
     final session = _session;
     return _mutate(() async {
       final kost = await _repository.createKost(
@@ -295,10 +305,12 @@ class OwnerProvider extends ChangeNotifier {
         pricePerMonth: pricePerMonth,
         type: type,
         totalRooms: totalRooms,
+        capacity: capacity,
         isSplitBillAvailable: isSplitBillAvailable,
         facilities: facilities,
         description: description,
         photoUrl: photoUrl,
+        facilityPhotoUrl: facilityPhotoUrl,
       );
       if (session == _session) _kostList = [..._kostList, kost];
     });
@@ -312,11 +324,14 @@ class OwnerProvider extends ChangeNotifier {
     required double pricePerMonth,
     required String type,
     required int totalRooms,
+    int? capacity,
     required bool isSplitBillAvailable,
     required List<String> facilities,
     String? description,
     String? photoUrl,
+    String? facilityPhotoUrl,
   }) {
+    if (!canManageRooms) return Future.value(false);
     final session = _session;
     return _mutate(() async {
       final updated = await _repository.updateKost(
@@ -327,10 +342,12 @@ class OwnerProvider extends ChangeNotifier {
         pricePerMonth: pricePerMonth,
         type: type,
         totalRooms: totalRooms,
+        capacity: capacity,
         isSplitBillAvailable: isSplitBillAvailable,
         facilities: facilities,
         description: description,
         photoUrl: photoUrl,
+        facilityPhotoUrl: facilityPhotoUrl,
       );
       if (session == _session) {
         _kostList = _kostList
@@ -341,6 +358,7 @@ class OwnerProvider extends ChangeNotifier {
   }
 
   Future<bool> deleteKost(String id) {
+    if (!canManageRooms) return Future.value(false);
     final session = _session;
     return _mutate(() async {
       await _repository.deleteKost(id);
@@ -391,6 +409,15 @@ class OwnerProvider extends ChangeNotifier {
   }) {
     final session = _session;
     return _mutate(() async {
+      if (_tickets.any((t) => t.id == ticketId && t.bookingId.isNotEmpty)) {
+        final status = switch (newStatus) {
+          'IN_PROGRESS' => 'DIPROSES',
+          'DONE' => 'SELESAI',
+          _ => throw StateError('Status tidak valid'),
+        };
+        await bookingRepository!.advanceTicket(ticketId, status, ownerNote);
+        return;
+      }
       final updated = await _ticketRepository.updateStatus(
         ticketId,
         newStatus,

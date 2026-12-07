@@ -5,6 +5,8 @@ import '../../core/utils/image_url.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../core/config/local_firebase.dart';
+import '../../core/services/firestore_read.dart';
 import '../models/kost_model.dart';
 import 'auth_repository.dart';
 
@@ -15,9 +17,8 @@ class KostRepository {
   static final instance = KostRepository();
   final FirebaseAuth? _authOverride;
   final FirebaseFirestore? _firestoreOverride;
-  FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
-  FirebaseFirestore get _firestore =>
-      _firestoreOverride ?? FirebaseFirestore.instance;
+  FirebaseAuth get _auth => _authOverride ?? appAuth;
+  FirebaseFirestore get _firestore => _firestoreOverride ?? appFirestore;
   static const _timeout = Duration(seconds: 20);
   static const facilities = [
     'WiFi',
@@ -42,14 +43,20 @@ class KostRepository {
     return list;
   }
 
-  Stream<List<KostModel>> watchAll() => _firestore
+  Query<Map<String, dynamic>> get _approved => _firestore
       .collection('kost')
-      .snapshots()
-      .map(
-        (snapshot) => _decode(
-          snapshot,
-        ).where((kost) => kost.verificationStatus == 'ACC').toList(),
-      );
+      .where('verificationStatus', isEqualTo: 'ACC');
+
+  Future<({List<KostModel> rooms, bool cached})> readBotCatalog() async {
+    final snapshot = await readWithOfflineCache(_approved.get);
+    return (rooms: _decode(snapshot), cached: snapshot.metadata.isFromCache);
+  }
+
+  Stream<List<KostModel>> watchAll() => _approved.snapshots().map(
+    (snapshot) => _decode(
+      snapshot,
+    ).where((kost) => kost.verificationStatus == 'ACC').toList(),
+  );
 
   Future<List<KostModel>> fetchAll({
     String? search,
@@ -60,6 +67,7 @@ class KostRepository {
   }) async {
     final snapshot = await _firestore
         .collection('kost')
+        .where('verificationStatus', isEqualTo: 'ACC')
         .get(const GetOptions(source: Source.server))
         .timeout(_timeout);
     final query = search?.trim().toLowerCase() ?? '';
@@ -89,12 +97,13 @@ class KostRepository {
   );
 
   Future<KostModel> fetchById(String id) async {
-    final doc = await _firestore
-        .collection('kost')
-        .doc(id)
-        .get(const GetOptions(source: Source.server))
-        .timeout(_timeout);
-    if (!doc.exists || doc.data() == null) {
+    final doc = await readWithOfflineCache(
+      _firestore.collection('kost').doc(id).get,
+    );
+    if (!doc.exists ||
+        doc.data() == null ||
+        (doc.metadata.isFromCache &&
+            doc.data()?['verificationStatus'] != 'ACC')) {
       throw const AuthFailure('Kost tidak ditemukan atau sudah dihapus.');
     }
     return KostModel.fromJson({...doc.data()!, 'id': doc.id});
@@ -113,7 +122,15 @@ class KostRepository {
         'Hanya pemilik kost yang dapat mengelola properti.',
       );
     }
-    return (uid: user.uid, name: doc.data()!['name'] as String);
+    final profile = doc.data()!;
+    if (profile['verificationStatus'] != 'TERVERIFIKASI' ||
+        (profile.containsKey('isActive') && profile['isActive'] != true)) {
+      throw const AuthFailure('Verifikasi berkas pemilik diperlukan.');
+    }
+    return (
+      uid: user.uid,
+      name: (profile['name'] ?? profile['nama']) as String,
+    );
   }
 
   Map<String, dynamic> _editable({
@@ -123,10 +140,12 @@ class KostRepository {
     required double pricePerMonth,
     required String type,
     required int totalRooms,
+    int? capacity,
     required bool isSplitBillAvailable,
     required List<String> facilities,
     String? description,
     String? photoUrl,
+    String? facilityPhotoUrl,
   }) {
     if (name.trim().isEmpty ||
         name.trim().length > 150 ||
@@ -146,6 +165,10 @@ class KostRepository {
         !['PUTRA', 'PUTRI', 'CAMPUR'].contains(type)) {
       throw const AuthFailure('Periksa tipe kost dan jumlah kamar.');
     }
+    final occupants = capacity ?? (isSplitBillAvailable ? 4 : 1);
+    if (occupants < (isSplitBillAvailable ? 2 : 1) || occupants > 4) {
+      throw const AuthFailure('Periksa kapasitas penghuni per kamar.');
+    }
     if (facilities.isEmpty ||
         facilities.length > 12 ||
         facilities.any((value) => !KostRepository.facilities.contains(value))) {
@@ -159,6 +182,7 @@ class KostRepository {
       throw const AuthFailure('Deskripsi maksimal 5000 karakter.');
     }
     return {
+      'kapasitas': occupants,
       'name': name.trim(),
       'address': address.trim(),
       'city': city.trim(),
@@ -167,10 +191,28 @@ class KostRepository {
       'totalRooms': totalRooms,
       'isSplitBillAvailable': isSplitBillAvailable,
       'facilities': facilities.toSet().toList(),
+      if (facilityPhotoUrl != null)
+        'facilityPhotoUrl': facilityPhotoUrl.isEmpty ? null : facilityPhotoUrl,
       'description': description?.trim(),
       'imageUrls': url == null || url.isEmpty ? <String>[] : [url],
     };
   }
+
+  Map<String, dynamic> _room(String id, Map<String, dynamic> kost) => {
+    'id': id,
+    'ownerId': kost['ownerId'],
+    'ownerName': kost['ownerName'],
+    'namaKost': kost['name'],
+    'daerah': kost['city'],
+    'alamat': kost['address'],
+    'hargaDasar': kost['pricePerMonth'],
+    'kapasitas': kost['kapasitas'],
+    'fasilitas': kost['facilities'],
+    'fotoUrls': kost['imageUrls'],
+    'bisaPatungan': kost['isSplitBillAvailable'],
+    'isAvailable': (kost['availableRooms'] as int) > 0,
+    'createdAt': kost['createdAt'],
+  };
 
   Future<KostModel> createKost({
     required String name,
@@ -179,10 +221,12 @@ class KostRepository {
     required double pricePerMonth,
     required String type,
     required int totalRooms,
+    int? capacity,
     required bool isSplitBillAvailable,
     required List<String> facilities,
     String? description,
     String? photoUrl,
+    String? facilityPhotoUrl,
   }) async {
     final data = _editable(
       name: name,
@@ -191,10 +235,12 @@ class KostRepository {
       pricePerMonth: pricePerMonth,
       type: type,
       totalRooms: totalRooms,
+      capacity: capacity,
       isSplitBillAvailable: isSplitBillAvailable,
       facilities: facilities,
       description: description,
       photoUrl: photoUrl,
+      facilityPhotoUrl: facilityPhotoUrl,
     );
     final owner = await _owner();
     data.addAll({
@@ -213,7 +259,10 @@ class KostRepository {
       'updatedAt': FieldValue.serverTimestamp(),
     });
     final doc = _firestore.collection('kost').doc();
-    await doc.set(data).timeout(_timeout);
+    final batch = _firestore.batch();
+    batch.set(doc, data);
+    batch.set(_firestore.collection('rooms').doc(doc.id), _room(doc.id, data));
+    await batch.commit().timeout(_timeout);
     return KostModel.fromJson({...data, 'id': doc.id});
   }
 
@@ -225,10 +274,12 @@ class KostRepository {
     required double pricePerMonth,
     required String type,
     required int totalRooms,
+    int? capacity,
     required bool isSplitBillAvailable,
     required List<String> facilities,
     String? description,
     String? photoUrl,
+    String? facilityPhotoUrl,
   }) async {
     final data = _editable(
       name: name,
@@ -237,10 +288,12 @@ class KostRepository {
       pricePerMonth: pricePerMonth,
       type: type,
       totalRooms: totalRooms,
+      capacity: capacity,
       isSplitBillAvailable: isSplitBillAvailable,
       facilities: facilities,
       description: description,
       photoUrl: photoUrl,
+      facilityPhotoUrl: facilityPhotoUrl,
     );
     final owner = await _owner();
     final ref = _firestore.collection('kost').doc(id);
@@ -270,6 +323,10 @@ class KostRepository {
           'reviewedAt': null,
           'updatedAt': FieldValue.serverTimestamp(),
         };
+        transaction.set(
+          _firestore.collection('rooms').doc(id),
+          _room(id, {...old, ...changes}),
+        );
         transaction.update(ref, changes);
         return KostModel.fromJson({...old, ...changes, 'id': id});
       },
@@ -295,6 +352,9 @@ class KostRepository {
             'Kost yang masih dihuni tidak dapat dihapus.',
           );
         }
+        if (data.containsKey('kapasitas')) {
+          transaction.delete(_firestore.collection('rooms').doc(id));
+        }
         transaction.delete(ref);
       },
       timeout: _timeout,
@@ -304,8 +364,9 @@ class KostRepository {
 
   static String errorMessage(Object error) {
     if (error is AuthFailure) return error.message;
-    if (error is TimeoutException)
+    if (error is TimeoutException) {
       return 'Koneksi terlalu lama. Periksa internet lalu coba lagi.';
+    }
     if (error is FirebaseException && error.code == 'permission-denied') {
       return 'Akses data kost ditolak. Hubungi pengelola untuk memeriksa izin akses.';
     }

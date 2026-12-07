@@ -1,7 +1,9 @@
 import '../../core/utils/image_url.dart';
 import 'dart:async';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import '../../core/config/local_firebase.dart';
 import '../models/ticket_model.dart';
 import '../models/reservation_model.dart';
 import 'auth_repository.dart';
@@ -13,9 +15,8 @@ class TicketRepository {
   static final instance = TicketRepository();
   final FirebaseAuth? _authOverride;
   final FirebaseFirestore? _firestoreOverride;
-  FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
-  FirebaseFirestore get _firestore =>
-      _firestoreOverride ?? FirebaseFirestore.instance;
+  FirebaseAuth get _auth => _authOverride ?? appAuth;
+  FirebaseFirestore get _firestore => _firestoreOverride ?? appFirestore;
   static const _timeout = Duration(seconds: 20);
   static const categoryLabels = {
     'AIR': 'Air & Plumbing',
@@ -41,13 +42,36 @@ class TicketRepository {
 
   Query<Map<String, dynamic>> _query(String field, String uid) =>
       _firestore.collection('tickets').where(field, isEqualTo: uid);
+  Query<Map<String, dynamic>> _renterHistory(String uid) =>
+      _query('renterId', uid).where(
+        'status',
+        whereIn: [
+          'PENDING',
+          'IN_PROGRESS',
+          'DONE',
+          'MENUNGGU',
+          'DIPROSES',
+          'SELESAI',
+        ],
+      );
+  Stream<List<TicketModel>> watchRoom(String bookingId) =>
+      _query(
+        'bookingId',
+        bookingId,
+      ).snapshots(includeMetadataChanges: true).map((s) {
+        if (s.metadata.isFromCache) {
+          throw const AuthFailure(
+            'Hubungkan perangkat untuk memeriksa akses kamar.',
+          );
+        }
+        return _decode(s);
+      });
   Stream<List<TicketModel>> watchForRenter(String uid) =>
-      _query('renterId', uid).snapshots().map(_decode);
+      _renterHistory(uid).snapshots().map(_decode);
   Stream<List<TicketModel>> watchForOwner(String uid) =>
       _query('ownerId', uid).snapshots().map(_decode);
   Future<List<TicketModel>> fetchForRenter(String uid) async => _decode(
-    await _query(
-      'renterId',
+    await _renterHistory(
       uid,
     ).get(const GetOptions(source: Source.server)).timeout(_timeout),
   );
@@ -62,7 +86,11 @@ class TicketRepository {
       .doc(id)
       .snapshots()
       .map(
-        (doc) => doc.exists && doc.data() != null
+        (doc) =>
+            doc.exists &&
+                doc.data() != null &&
+                doc.data()!['bookingId'] == null &&
+                doc.data()!['renterId'] == _uid()
             ? TicketModel.fromJson({...doc.data()!, 'id': doc.id})
             : null,
       );
@@ -75,7 +103,13 @@ class TicketRepository {
         .timeout(_timeout);
     final items = snapshot.docs
         .map((doc) => ReservationModel.fromJson({...doc.data(), 'id': doc.id}))
-        .where((item) => item.status == 'APPROVED')
+        .where(
+          (item) =>
+              item.status == 'APPROVED' &&
+              (item.checkOutDate == null ||
+                  (!DateTime.now().isBefore(item.checkInDate) &&
+                      DateTime.now().isBefore(item.checkOutDate!))),
+        )
         .toList();
     items.sort((a, b) => a.kostName.compareTo(b.kostName));
     return items;
@@ -126,7 +160,22 @@ class TicketRepository {
     };
   }
 
+  void _notice(Transaction tx, String ticket, String uid, String status) {
+    final id = '$ticket-$uid-$status';
+    tx.set(_firestore.collection('notifications').doc(id), {
+      'id': id,
+      'referenceId': ticket,
+      'recipientUid': uid,
+      'type': 'TIKET_KERUSAKAN',
+      'title': 'Tiket kerusakan',
+      'message': status,
+      'isRead': false,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  }
+
   Future<TicketModel> createTicket({
+    String? requestId,
     required String reservationId,
     required String title,
     required String description,
@@ -142,7 +191,9 @@ class TicketRepository {
       incidentDate: incidentDate,
       imageUrls: imageUrls,
     );
-    final ref = _firestore.collection('tickets').doc();
+    final ref = _firestore
+        .collection('tickets')
+        .doc(requestId == null ? null : '${uid}_$requestId');
     return _firestore.runTransaction<TicketModel>(
       (transaction) async {
         final profile = (await transaction.get(
@@ -161,6 +212,26 @@ class TicketRepository {
             'Pilih reservasi milikmu yang sudah disetujui pemilik kost.',
           );
         }
+        if (requestId != null) {
+          final prior = (await transaction.get(ref)).data();
+          if (prior != null) {
+            if (prior['renterId'] != uid ||
+                prior['reservationId'] != reservationId ||
+                prior['title'] != data['title'] ||
+                prior['description'] != data['description'] ||
+                prior['category'] != data['category'] ||
+                prior['incidentDate'] != data['incidentDate'] ||
+                !listEquals(
+                  prior['imageUrls'] as List?,
+                  data['imageUrls'] as List?,
+                )) {
+              throw const AuthFailure(
+                'Laporan sebelumnya berbeda. Periksa riwayat.',
+              );
+            }
+            return TicketModel.fromJson({...prior, 'id': ref.id});
+          }
+        }
         final values = <String, dynamic>{
           ...data,
           'reservationId': reservationId,
@@ -175,6 +246,7 @@ class TicketRepository {
           'updatedAt': FieldValue.serverTimestamp(),
         };
         transaction.set(ref, values);
+        _notice(transaction, ref.id, reservation['ownerId'], 'PENDING');
         final now = DateTime.now();
         return TicketModel.fromJson({
           ...values,
@@ -290,6 +362,7 @@ class TicketRepository {
           if (ownerNote != null) 'ownerNote': ownerNote.trim(),
         };
         transaction.update(ref, changes);
+        _notice(transaction, id, old['renterId'], status);
         return TicketModel.fromJson({
           ...old,
           ...changes,

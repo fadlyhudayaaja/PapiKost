@@ -1,14 +1,62 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function hasRole(role) {
+    function activeAccount() {
       return request.auth != null
-        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == role;
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', true) == true;
+    }
+
+    function hasRole(role) {
+      let profile = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return request.auth != null && profile.role == role && profile.get('isActive', true) == true;
     }
 
     function validImageUrl(url) {
       return url is string && url.size() > 0 && url.size() <= 2048
         && url.matches('https://[^/@?#\\s]+([/?#][^\\s]*)?');
+    }
+
+    function publicMedia(url) {
+      return url is string && url.size() <= 2048
+        && url.matches('https://res[.]cloudinary[.]com/u4uspioj/image/upload/[^?#]+');
+    }
+
+    function ownedPublicMedia(url, purpose, uid) {
+      let parts = url.split('/');
+      return publicMedia(url) && parts.size() == 11 && parts[5] == 'upload'
+        && parts[6].matches('v[0-9]+') && parts[7] == 'papikost'
+        && parts[8] == purpose && parts[9] == uid
+        && parts[10].matches('[a-f0-9-]{36}[.](jpg|jpeg|png|webp)');
+    }
+
+    function mediaBase() {
+      return exists(/databases/$(database)/documents/config/media)
+        ? get(/databases/$(database)/documents/config/media).data.backendBase
+        : 'https://asia-southeast2-papikost-913c2.cloudfunctions.net/api';
+    }
+
+    function sealedIdentity(value, uid) {
+      return value is string && value.matches('pkid1:[A-Za-z0-9_-]{1,128}:[a-f0-9-]{36}:[0-9]{1,20}:[A-Za-z0-9_-]{43}=')
+        && value.split(':')[1] == uid;
+    }
+    function recordedIdentity(value, uid) {
+      let p=value.split(':');
+      let m=get(/databases/$(database)/documents/mediaUploads/$(p[2])).data;
+      return m.ownerUid==uid && m.purpose=='sealedidentity'
+        && m.secure_url=='https://res.cloudinary.com/u4uspioj/image/upload/v'+p[3]+'/papikost/sealedidentity/'+uid+'/'+p[2]+'.png';
+    }
+    function reviewDocument(value, uid) {
+      return sealedIdentity(value,uid) || (exists(/databases/$(database)/documents/demoAccounts/$(uid)) && ownedPublicMedia(value,'demoidentity',uid));
+    }
+    function protectedPhoto(url, base, purpose, uid) {
+      let parts = url.split('/');
+      let file = parts[parts.size() - 1];
+      return (purpose in ['identity','verification'] && sealedIdentity(url,uid) && recordedIdentity(url,uid))
+        || (exists(/databases/$(database)/documents/demoAccounts/$(uid)) && ownedPublicMedia(url,'demo'+purpose,uid))
+        || url.size() <= 2048 && base.matches('https://.+')
+        && file.matches('[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](png|jpg|jpeg|webp)')
+        && (url == 'https://asia-southeast2-papikost-913c2.cloudfunctions.net/api/v1/media/' + purpose + '/' + uid + '/' + file
+          || url == base + '/v1/media/' + purpose + '/' + uid + '/' + file);
     }
 
     // Approval and inventory consumption must be committed together.
@@ -43,7 +91,8 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'name', 'email', 'phone', 'role', 'isVerified', 'createdAt',
-            'avatarUrl', 'bio'
+            'avatarUrl', 'bio', 'schemaVersion', 'uid', 'nama', 'noHp',
+            'isActive', 'verificationStatus', 'rejectionReason', 'dokumen', 'pekerjaan', 'kotaAsal', 'reviewNoticeId'
           ])
           && data.name is string && data.name.size() > 0
           && data.name.size() <= 100
@@ -53,24 +102,60 @@ service cloud.firestore {
           && data.isVerified is bool
           && data.createdAt is timestamp
           && (data.get('avatarUrl', null) == null
-            || (data.avatarUrl is string && data.avatarUrl.size() <= 2048))
+            || ownedPublicMedia(data.avatarUrl, 'avatar', userId)
+            || (resource != null && data.avatarUrl == resource.data.get('avatarUrl', null)))
           && (data.get('bio', null) == null
             || (data.bio is string && data.bio.size() <= 500));
       }
 
-      allow get: if isSelf();
+      function validInitialFields() {
+        let d = request.resource.data;
+        return !('reviewNoticeId' in d) && d.get('schemaVersion', 1) in [1, 2] && d.get('uid', userId) == userId
+          && d.get('isActive', true) == true && d.get('verificationStatus', 'BELUM_UPLOAD') == 'BELUM_UPLOAD'
+          && d.get('rejectionReason', null) == null && d.get('pekerjaan', '') == '' && d.get('kotaAsal', '') == ''
+          && d.get('nama', d.name) == d.name && d.get('noHp', d.phone) == d.phone
+          && (d.get('dokumen', {}) == {} || d.dokumen == {'ktpUrl': null, 'kkUrl': null, 'dokumenPendukungUrl': null});
+      }
+
+      allow get: if isSelf() && (resource == null || resource.data.get('isActive',true));
       // Dashboard manajemen pengguna hanya dapat dibaca admin.
       allow get, list: if hasRole('ADMIN');
 
-      allow create: if isSelf() && validProfile()
+      allow create: if isSelf() && validProfile() && validInitialFields()
+        && !exists(/databases/$(database)/documents/removedAccounts/$(userId))
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.role in ['RENTER', 'OWNER']
         && request.resource.data.isVerified == false
         && request.resource.data.createdAt == request.time;
 
-      allow update: if isSelf() && validProfile()
+      allow update: if isSelf() && activeAccount() && validProfile()
+        && (request.resource.data.diff(resource.data).affectedKeys().hasAny(['nama', 'noHp']) == false
+          || (request.resource.data.nama == request.resource.data.name && request.resource.data.noHp == request.resource.data.phone))
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['name', 'phone', 'avatarUrl', 'bio']);
+          .hasOnly(['name', 'phone', 'nama', 'noHp', 'avatarUrl', 'bio']);
+
+      function identityAsset(ref) {
+        // Called after protectedPhoto validates the submitted reference.
+        return ref.matches('pkid1:.*') ? ref.split(':')[2] : ref;
+      }
+      function completeDocuments() {
+        let docs = request.resource.data.dokumen;
+        let base = mediaBase();
+        return base.matches('https://.+') && docs is map
+          && docs.keys().hasOnly(['ktpUrl', 'kkUrl', 'dokumenPendukungUrl'])
+          && protectedPhoto(docs.ktpUrl, base, 'identity', userId)
+          && protectedPhoto(docs.kkUrl, base, 'identity', userId)
+          && identityAsset(docs.ktpUrl) != identityAsset(docs.kkUrl)
+          && ((resource.data.role == 'RENTER' && docs.dokumenPendukungUrl == null)
+            || (resource.data.role == 'OWNER' && protectedPhoto(docs.dokumenPendukungUrl, base, 'identity', userId)
+              && !(identityAsset(docs.dokumenPendukungUrl) in [identityAsset(docs.ktpUrl), identityAsset(docs.kkUrl)])));
+      }
+      allow update: if isSelf() && resource.data.get('isActive', true) == true
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['dokumen', 'verificationStatus', 'rejectionReason'])
+        && resource.data.get('verificationStatus', 'BELUM_UPLOAD') in ['BELUM_UPLOAD', 'DITOLAK']
+        && request.resource.data.verificationStatus == 'MENUNGGU_VERIFIKASI'
+        && request.resource.data.rejectionReason == null && completeDocuments();
 
       function verifiesOwner() {
         let before = get(/databases/$(database)/documents/ownerVerifications/$(userId)).data;
@@ -80,10 +165,110 @@ service cloud.firestore {
           && after.reviewedAt == request.time && after.updatedAt == request.time
           && request.resource.data.isVerified == (after.status == 'ACC');
       }
+      allow update: if hasRole('ADMIN') && request.auth.uid != userId
+        && !exists(/databases/$(database)/documents/removedAccounts/$(userId))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isActive'])
+        && request.resource.data.isActive is bool;
+      function reviewsApplicant() {
+        let d = request.resource.data;
+        let path = /databases/$(database)/documents/notifications/$(d.reviewNoticeId);
+        return resource.data.role in ['OWNER','RENTER'] && resource.data.get('isActive', true)
+          && resource.data.verificationStatus == 'MENUNGGU_VERIFIKASI'
+          && d.diff(resource.data).affectedKeys().hasOnly(['verificationStatus','rejectionReason','reviewNoticeId'])
+          && ((d.verificationStatus == 'TERVERIFIKASI' && d.rejectionReason == null)
+            || (d.verificationStatus == 'DITOLAK' && d.rejectionReason is string
+              && d.rejectionReason.size() <= 500 && d.rejectionReason.matches('(?s).*[^\\s].*')))
+          && !exists(path) && getAfter(path).data.recipientUid == userId;
+      }
+      allow update: if hasRole('ADMIN') && reviewsApplicant();
       allow update: if hasRole('ADMIN') && resource.data.role == 'OWNER'
         && resource.data.isVerified == false && validProfile()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isVerified'])
         && verifiesOwner();
+    }
+
+    // Only empty opt-in markers may be read by their own active account.
+    match /demoAccounts/{uid} {
+      allow get: if activeAccount() && request.auth.uid == uid
+        && (resource == null || resource.data.keys().size() == 0);
+    }
+    match /mediaUploads/{id} {
+      allow get: if activeAccount() && (resource.data.ownerUid == request.auth.uid || hasRole('ADMIN'));
+      allow create: if activeAccount() && validUpload();
+      function validUpload() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['ownerUid','purpose','public_id','secure_url','bytes','format','version','createdAt'])
+          && d.ownerUid == request.auth.uid && (d.purpose=='avatar'
+            || (d.purpose=='sealedidentity' && d.format=='png' && (hasRole('RENTER') || hasRole('OWNER')))
+            || (d.purpose in ['room','kost','facility'] && hasRole('OWNER'))
+            || (d.purpose in ['ticket','roomTicket'] && hasRole('RENTER')))
+          && id.matches('[a-f0-9-]{36}') && d.public_id == 'papikost/' + d.purpose + '/' + d.ownerUid + '/' + id
+          && ownedPublicMedia(d.secure_url, d.purpose, d.ownerUid)
+          && d.secure_url.split('/')[10] == id + '.' + d.format
+          && d.bytes is int && d.bytes > 0 && (d.bytes <= 5242880 || (d.purpose=='sealedidentity' && d.bytes<=6291456)) && d.version is int && d.version > 0
+          && d.secure_url.split('/')[6] == 'v' + string(d.version) && d.createdAt == request.time;
+      }
+    }
+
+    match /notifications/{id} {
+      function bookingEvent(d) {
+        let path=/databases/$(database)/documents/bookings/$(d.referenceId);
+        let b=getAfter(path).data;
+        return (d.type=='INVITE_PATUNGAN' && d.message=='MENUNGGU_TEMAN' && !exists(path) && b.mainRenterId==request.auth.uid
+          && d.recipientUid in b.roommateUids && d.inviteStatus=='PENDING' && d.hargaPerOrang==b.hargaPerOrang && d.title=='Undangan sewa patungan')
+          || (d.type=='BOOKING' && d.title=='Pengajuan sewa' && d.message==b.bookingStatus && get(path).data.bookingStatus!=b.bookingStatus
+          && ((d.recipientUid==b.ownerId && b.bookingStatus=='MENUNGGU_OWNER') || (b.bookingStatus in ['DITOLAK','DISETUJUI']
+          && (d.recipientUid==b.mainRenterId || d.recipientUid in b.roommateUids))));
+      }
+      function ticketEvent(d) {
+        let path=/databases/$(database)/documents/tickets/$(d.referenceId);
+        let t=getAfter(path).data;
+        return d.type=='TIKET_KERUSAKAN' && d.title=='Tiket kerusakan' && d.message==t.status
+          && ((!exists(path) && d.recipientUid==t.ownerId && t.renterId==request.auth.uid) ||
+            (exists(path) && get(path).data.status!=t.status && d.recipientUid==t.renterId && t.ownerId==request.auth.uid));
+      }
+      function validEvent(d) {
+        return d.keys().hasOnly(['id','referenceId','recipientUid','type','title','message','isRead','createdAt','inviteStatus','hargaPerOrang'])
+          && d.id==id && id==d.referenceId+'-'+d.recipientUid+'-'+d.message && d.isRead==false && d.createdAt==request.time
+          && (d.type=='TIKET_KERUSAKAN'?ticketEvent(d):bookingEvent(d));
+      }
+      allow create: if activeAccount() && validEvent(request.resource.data);
+      allow update: if activeAccount() && resource.data.type=='INVITE_PATUNGAN' && resource.data.recipientUid==request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inviteStatus','isRead']) && request.resource.data.isRead
+        && resource.data.inviteStatus=='PENDING' && ((request.resource.data.inviteStatus=='ACC'
+          && request.auth.uid in getAfter(/databases/$(database)/documents/bookings/$(resource.data.referenceId)).data.accepted)
+          || (request.resource.data.inviteStatus=='TOLAK' && getAfter(/databases/$(database)/documents/bookings/$(resource.data.referenceId)).data.bookingStatus=='DITOLAK'));
+      function soloDecision(d) {
+        let path=/databases/$(database)/documents/reservations/$(d.referenceId);
+        let r=getAfter(path).data;
+        return id=='solo-'+d.referenceId+'-'+r.status && get(path).data.status=='PENDING' && r.ownerId==request.auth.uid
+          && r.status in ['APPROVED','REJECTED'] && d=={'id':id,'referenceId':d.referenceId,'recipientUid':r.renterId,'type':'STATUS_BOOKING',
+            'title':'Keputusan sewa','message':r.status,'isRead':false,'createdAt':request.time};
+      }
+      allow create: if hasRole('OWNER') && request.resource.data.type=='STATUS_BOOKING' && soloDecision(request.resource.data);
+      allow update: if activeAccount() && resource.data.type=='INVITE_PATUNGAN' && resource.data.inviteStatus=='PENDING'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inviteStatus']) && request.resource.data.inviteStatus=='DITUTUP'
+        && get(/databases/$(database)/documents/bookings/$(resource.data.referenceId)).data.bookingStatus=='MENUNGGU_TEMAN'
+        && getAfter(/databases/$(database)/documents/bookings/$(resource.data.referenceId)).data.bookingStatus=='DITOLAK';
+      function validReviewNotification() {
+        let n = request.resource.data;
+        let path = /databases/$(database)/documents/users/$(n.recipientUid);
+        let after = getAfter(path).data;
+        return n.keys().hasOnly(['id','recipientUid','type','referenceId','title','message','createdAt','isRead'])
+          && n.id == id && n.type == 'VERIFIKASI_BERKAS' && n.referenceId == n.recipientUid
+          && n.isRead == false && n.createdAt == request.time
+          && get(path).data.verificationStatus == 'MENUNGGU_VERIFIKASI'
+          && after.reviewNoticeId == id
+          && ((after.verificationStatus == 'TERVERIFIKASI' && n.title == 'Berkas disetujui'
+              && n.message == 'Verifikasi dokumen Anda selesai.')
+            || (after.verificationStatus == 'DITOLAK' && n.title == 'Berkas perlu diperbaiki'
+              && n.message == after.rejectionReason));
+      }
+      allow create: if hasRole('ADMIN') && validReviewNotification();
+      allow read: if activeAccount() && resource.data.recipientUid == request.auth.uid;
+      allow update: if activeAccount() && resource.data.recipientUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead'])
+        && request.resource.data.isRead == true;
     }
 
     match /ownerVerifications/{ownerId} {
@@ -106,8 +291,6 @@ service cloud.firestore {
           && data.propertyAddress is string && data.propertyAddress.matches('.*[^ ].*')
           && data.propertyAddress.size() <= 500
           && data.propertyType in ['PUTRA', 'PUTRI', 'CAMPUR']
-          && validImageUrl(data.ktpImageUrl) && validImageUrl(data.sertifikatImageUrl)
-          && validImageUrl(data.fotoRumahImageUrl)
           && data.status in ['PROSES', 'ACC', 'TOLAK']
           && data.submittedAt is timestamp && data.updatedAt is timestamp
           && (data.rejectionReason == null || (data.rejectionReason is string
@@ -125,12 +308,21 @@ service cloud.firestore {
           && data.reviewedBy == null && data.reviewedAt == null
           && data.submittedAt == request.time && data.updatedAt == request.time;
       }
-      allow get: if request.auth != null
+      allow get: if activeAccount()
         && (request.auth.uid == ownerId || hasRole('ADMIN'));
       allow list: if hasRole('ADMIN');
-      allow create: if validSubmission() && submitsOwnApplication();
+      function safeAttachment(key) {
+        let value = request.resource.data[key];
+        return (resource != null && resource.data[key] == value)
+          || (sealedIdentity(value,ownerId) ? recordedIdentity(value,ownerId)
+            : validImageUrl(value) && protectedPhoto(value,mediaBase(),'verification',ownerId));
+      }
+      function safeSubmission() {
+        return safeAttachment('ktpImageUrl') && safeAttachment('sertifikatImageUrl') && safeAttachment('fotoRumahImageUrl');
+      }
+      allow create: if validSubmission() && submitsOwnApplication() && safeSubmission();
       allow update: if resource.data.status == 'TOLAK'
-        && validSubmission() && submitsOwnApplication();
+        && validSubmission() && submitsOwnApplication() && safeSubmission();
       allow update: if hasRole('ADMIN') && resource.data.status == 'PROSES'
         && validSubmission()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -150,10 +342,60 @@ service cloud.firestore {
             && request.resource.data.rejectionReason.matches('.*[^ ].*')));
     }
 
+    function verifiedOwner() {
+      return hasRole('OWNER')
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('verificationStatus', '') == 'TERVERIFIKASI';
+    }
+
+    function roomFields(id, k) {
+      return {
+        'id': id, 'ownerId': k.ownerId, 'ownerName': k.ownerName,
+        'namaKost': k.name, 'daerah': k.city, 'alamat': k.address,
+        'hargaDasar': k.pricePerMonth, 'kapasitas': k.kapasitas,
+        'fasilitas': k.facilities, 'fotoUrls': k.imageUrls,
+        'bisaPatungan': k.isSplitBillAvailable, 'isAvailable': k.availableRooms > 0,
+        'createdAt': k.createdAt
+      };
+    }
+
+    match /rooms/{id} {
+      function listingAfter() {
+        return getAfter(/databases/$(database)/documents/kost/$(id)).data;
+      }
+      allow read: if activeAccount() && (resource.data.ownerId == request.auth.uid
+        || hasRole('ADMIN')
+        || get(/databases/$(database)/documents/kost/$(id)).data.verificationStatus == 'ACC');
+      function matchesOwnedListing() {
+        let k = listingAfter();
+        return verifiedOwner() && k.ownerId == request.auth.uid
+          && request.resource.data == roomFields(id, k);
+      }
+      allow create: if matchesOwnedListing();
+      allow update: if resource.data.ownerId == request.auth.uid && matchesOwnedListing();
+      // Satu-satunya perubahan katalog saat persetujuan reservasi adalah stok habis.
+      allow update: if hasRole('OWNER') && resource.data.ownerId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isAvailable'])
+        && resource.data.isAvailable && !request.resource.data.isAvailable
+        && listingAfter().availableRooms == 0;
+      allow delete: if verifiedOwner() && resource.data.ownerId == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/kost/$(id));
+    }
+
     match /kost/{kostId} {
-      function isOwner() {
-        return request.auth != null
-          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'OWNER';
+      function roomStockMatches() {
+        return !('kapasitas' in resource.data) || getAfter(/databases/$(database)/documents/rooms/$(kostId)).data.isAvailable==(request.resource.data.availableRooms>0);
+      }
+      function ownerDisplayName() {
+        let p = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+        return p.get('name', p.get('nama', ''));
+      }
+
+      function consistentRoom() {
+        let k = request.resource.data;
+        return !('kapasitas' in k)
+          || (k.kapasitas is int && k.kapasitas >= (k.isSplitBillAvailable ? 2 : 1)
+            && k.kapasitas <= 4
+            && getAfter(/databases/$(database)/documents/rooms/$(kostId)).data == roomFields(kostId, k));
       }
 
       function validKost() {
@@ -166,7 +408,7 @@ service cloud.firestore {
         ];
         return data.keys().hasAll(fields)
           && data.keys().hasOnly(fields.concat([
-            'lastReservationId', 'verificationStatus', 'rejectionReason',
+            'facilityPhotoUrl', 'kapasitas', 'lastSplitBookingId','lastReleasedBookingId', 'lastReservationId', 'verificationStatus', 'rejectionReason',
             'reviewedBy', 'reviewedAt'
           ]))
           && data.get('verificationStatus', 'PROSES') in ['PROSES', 'ACC', 'TOLAK']
@@ -192,9 +434,11 @@ service cloud.firestore {
             'Dapur Bersama', 'Parkir Motor', 'Parkir Mobil', 'Keamanan 24 Jam',
             'Laundry', 'Kulkas'
           ])
+          && (data.get('facilityPhotoUrl', null) == null
+            || ownedPublicMedia(data.facilityPhotoUrl, 'facility', data.ownerId))
           && data.imageUrls is list && data.imageUrls.size() <= 1
           && (data.imageUrls.size() == 0 || (
-            validImageUrl(data.imageUrls[0])))
+            (publicMedia(data.imageUrls[0]) || (resource != null && data.imageUrls == resource.data.imageUrls))))
           && data.isSplitBillAvailable is bool
           && data.totalRooms is int && data.totalRooms >= 1 && data.totalRooms <= 10000
           && data.availableRooms is int && data.availableRooms >= 0
@@ -221,27 +465,37 @@ service cloud.firestore {
           && data.reviewedBy == null && data.reviewedAt == null;
       }
 
-      allow read: if request.auth != null;
-      allow create: if isOwner() && validKost()
+      allow read: if activeAccount() && (hasRole('ADMIN')
+        || resource.data.ownerId == request.auth.uid || resource.data.verificationStatus == 'ACC');
+      allow create: if verifiedOwner() && validKost() && consistentRoom()
         && pendingReview()
-        && !('lastReservationId' in request.resource.data)
+        && !('lastReservationId' in request.resource.data) && !('lastSplitBookingId' in request.resource.data) && !('lastReleasedBookingId' in request.resource.data)
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.ownerName ==
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+          ownerDisplayName()
         && request.resource.data.availableRooms == request.resource.data.totalRooms
         && request.resource.data.rating == null && request.resource.data.reviewCount == 0
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
-      allow update: if isOwner() && resource.data.ownerId == request.auth.uid
-        && validKost() && pendingReview()
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastReleasedBookingId'])
+        && releases(request.resource.data.lastReleasedBookingId,kostId) && roomStockMatches();
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasAny(['lastSplitBookingId'])
+        && splitInventory(request.resource.data.lastSplitBookingId,kostId) && roomStockMatches();
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['availableRooms', 'updatedAt', 'lastReservationId'])
+        && consistentRoom() && validKost() && approvesReservation(request.resource.data.get('lastReservationId', '_'), kostId);
+      allow update: if request.resource.data.verificationStatus == 'PROSES' && verifiedOwner() && resource.data.ownerId == request.auth.uid
+        && (!('kapasitas' in resource.data) || ('kapasitas' in request.resource.data))
+        && consistentRoom()
+        && pendingReview() && validKost()
         && request.resource.data.ownerName ==
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+          ownerDisplayName()
         && request.resource.data.updatedAt == request.time
         && request.resource.data.totalRooms - request.resource.data.availableRooms
           == resource.data.totalRooms - resource.data.availableRooms
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'ownerName', 'name', 'address', 'city', 'pricePerMonth', 'type',
-          'facilities', 'imageUrls', 'isSplitBillAvailable', 'totalRooms',
+          'kapasitas', 'facilities', 'imageUrls', 'facilityPhotoUrl', 'isSplitBillAvailable', 'totalRooms',
           'availableRooms', 'description', 'updatedAt', 'verificationStatus',
           'rejectionReason', 'reviewedBy', 'reviewedAt'
         ]);
@@ -260,10 +514,9 @@ service cloud.firestore {
           || (request.resource.data.verificationStatus == 'TOLAK'
             && request.resource.data.rejectionReason is string
             && request.resource.data.rejectionReason.matches('.*[^ ].*')));
-      allow delete: if isOwner() && resource.data.ownerId == request.auth.uid
+      allow delete: if verifiedOwner() && resource.data.ownerId == request.auth.uid
+        && (!('kapasitas' in resource.data) || !existsAfter(/databases/$(database)/documents/rooms/$(kostId)))
         && resource.data.totalRooms == resource.data.availableRooms;
-      allow update: if validKost()
-        && approvesReservation(request.resource.data.get('lastReservationId', '_'), kostId);
     }
 
     match /users/{userId}/reservationLocks/{kostId} {
@@ -279,13 +532,182 @@ service cloud.firestore {
           && reservation.renterId == userId && reservation.kostId == kostId
           && reservation.status == 'PENDING' && reservation.createdAt == request.time;
       }
-      allow get: if request.auth != null && request.auth.uid == userId;
+      allow get: if activeAccount() && request.auth.uid == userId;
       allow create: if pointsToNewReservation();
       allow update: if pointsToNewReservation()
         && get(/databases/$(database)/documents/reservations/$(resource.data.reservationId)).data.status == 'REJECTED';
     }
 
+    function eligible(uid) {
+      let p = get(/databases/$(database)/documents/users/$(uid)).data;
+      return p.role == 'RENTER' && p.get('isActive',true) && p.verificationStatus == 'TERVERIFIKASI';
+    }
+    match /roommateDirectory/{email} {
+      allow get: if eligible(request.auth.uid) && (resource == null || eligible(resource.data.uid));
+      allow create, update: if eligible(request.auth.uid) && email == request.auth.token.email.lower()
+        && request.resource.data == {'uid':request.auth.uid,'nama':get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name};
+      allow delete: if activeAccount() && resource.data.uid == request.auth.uid;
+    }
+    match /users/{uid}/bookingLocks/{room} {
+      allow create: if hasRole('RENTER') && uid == request.auth.uid && validLock();
+      function validLock() {
+        let id = request.resource.data.bookingId;
+        let path = /databases/$(database)/documents/bookings/$(id);
+        let b = getAfter(path).data;
+        let solo = /databases/$(database)/documents/users/$(uid)/reservationLocks/$(room);
+        return request.resource.data.keys().hasOnly(['bookingId'])
+          && (!exists(solo) || get(/databases/$(database)/documents/reservations/$(get(solo).data.reservationId)).data.status == 'REJECTED')
+          && b.kamarId == room && ((!exists(path) && b.mainRenterId == uid && b.bookingStatus == 'MENUNGGU_TEMAN')
+            || (get(path).data.bookingStatus=='MENUNGGU_TEMAN' && !(uid in get(path).data.accepted)
+              && uid in b.roommateUids && uid in b.accepted));
+      }
+      allow delete: if activeAccount() && (getAfter(/databases/$(database)/documents/bookings/$(resource.data.bookingId)).data.bookingStatus == 'DITOLAK'
+        || (resource.data.bookingId is string && releases(resource.data.bookingId,room)));
+    }
+    function releases(id,room) {
+      let path=/databases/$(database)/documents/bookings/$(id);
+      let b=get(path).data;
+      let k=get(/databases/$(database)/documents/kost/$(room)).data;
+      let next=getAfter(/databases/$(database)/documents/kost/$(room)).data;
+      return hasRole('OWNER') && b.ownerId==request.auth.uid && k.ownerId==b.ownerId && b.kamarId==room
+        && b.bookingStatus=='DISETUJUI' && b.inventoryHeld && getAfter(path).data.inventoryHeld==false
+        && b.checkOutDate<=request.time+duration.value(7,'h') && next.availableRooms==k.availableRooms + 1
+        && next.availableRooms<=k.totalRooms && next.lastReleasedBookingId==id && next.updatedAt==request.time
+        && next.diff(k).affectedKeys().hasOnly(['availableRooms','lastReleasedBookingId','updatedAt']);
+    }
+    function consumedStock(id,room) {
+      let k=get(/databases/$(database)/documents/kost/$(room)).data;
+      let next=getAfter(/databases/$(database)/documents/kost/$(room)).data;
+      return k.get('lastSplitBookingId','')!=id && next.lastSplitBookingId==id && next.availableRooms==k.availableRooms - 1 && next.diff(k).affectedKeys().hasOnly(['lastSplitBookingId','availableRooms','updatedAt']);
+    }
+    function splitInventory(id,room) {
+      let k = get(/databases/$(database)/documents/kost/$(room)).data;
+      let next = getAfter(/databases/$(database)/documents/kost/$(room)).data;
+      let b = get(/databases/$(database)/documents/bookings/$(id)).data;
+      return hasRole('OWNER') && b.ownerId == request.auth.uid && k.ownerId == b.ownerId && b.kamarId == room
+        && b.bookingStatus == 'MENUNGGU_OWNER' && getAfter(/databases/$(database)/documents/bookings/$(id)).data.bookingStatus == 'DISETUJUI'
+        && k.verificationStatus == 'ACC' && k.availableRooms > 0 && next.availableRooms == k.availableRooms - 1
+        && k.pricePerMonth == b.hargaDasar && ((b.get('tipeSewa','')=='SOLO' && b.roommateUids.size()==0)
+          || (k.isSplitBillAvailable && b.roommateUids.size()+1 <= k.get('kapasitas',4)))
+        && next.lastSplitBookingId == id && next.updatedAt == request.time
+        && next.diff(k).affectedKeys().hasOnly(['lastSplitBookingId','updatedAt','availableRooms']);
+    }
+    match /bookings/{bookingId} {
+      allow get: if hasRole('OWNER') && resource.data.ownerId == request.auth.uid && resource.data.bookingStatus in ['MENUNGGU_OWNER','DISETUJUI','DITOLAK'];
+      allow list: if hasRole('OWNER') && resource.data.ownerId==request.auth.uid && resource.data.bookingStatus=='DISETUJUI' && resource.data.inventoryHeld;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['inventoryHeld']) && releases(bookingId,resource.data.kamarId);
+      function validMember(b,i) {
+        let uid=b.roommateUids[i];
+        let p=get(/databases/$(database)/documents/users/$(uid)).data;
+        return eligible(uid) && b.roommates[i] == {'uid':uid,'nama':p.name}
+          && get(/databases/$(database)/documents/roommateDirectory/$(p.email.lower())).data.uid == uid;
+      }
+      function members(b) {
+        return eligible(b.mainRenterId) && validMember(b,0) && (b.roommateUids.size()<2 || validMember(b,1))
+          && (b.roommateUids.size()<3 || validMember(b,2));
+      }
+      function validGroup() {
+        let b=request.resource.data;
+        let k=get(/databases/$(database)/documents/kost/$(b.kamarId)).data;
+        let count=b.roommateUids.size();
+        let start=b.checkInDate;
+        let end=b.checkOutDate;
+        return b.keys().hasOnly(['schema','mainRenterId','mainRenterName','ownerId','kamarId','namaKost','fotoKamar','durasiBulan','checkInDate','checkOutDate','hargaDasar','hargaPerOrang','notes','accepted','roommates','roommateUids','bookingStatus','createdAt'])
+          && bookingId.matches(request.auth.uid + '_[a-f0-9-]{36}') && b.schema == 2 && b.mainRenterId == request.auth.uid
+          && b.ownerId == k.ownerId && get(/databases/$(database)/documents/users/$(k.ownerId)).data.get('isActive',true)
+          && b.mainRenterName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+          && k.verificationStatus == 'ACC' && k.availableRooms > 0 && k.isSplitBillAvailable
+          && b.roommateUids is list && count >= 1 && count <= 3 && count+1 <= k.kapasitas && b.roommateUids.toSet().size()==count
+          && !(b.mainRenterId in b.roommateUids) && b.roommates is list && b.roommates.size()==count && members(b)
+          && b.namaKost == k.name && b.fotoKamar == (k.imageUrls.size()>0?k.imageUrls[0]:'')
+          && b.hargaDasar == k.pricePerMonth && b.hargaPerOrang == float(k.pricePerMonth) / (count + 1)
+          && start is timestamp && end is timestamp && start.date()==start && end.date()==end
+          && start >= request.time-duration.value(1,'d') && start <= request.time+duration.value(91,'d')
+          && b.durasiBulan is int && b.durasiBulan >= 1 && end.year() <= 9999
+          && b.durasiBulan == (end.year()-start.year())*12+end.month()-start.month()
+          && (start.day()==end.day() || (end.day()<start.day() && (end+duration.value(1,'d')).day()==1))
+          && b.notes is string && b.notes.size()<=2000 && b.accepted==[] && b.bookingStatus=='MENUNGGU_TEMAN' && b.createdAt==request.time
+          && getAfter(/databases/$(database)/documents/users/$(b.mainRenterId)/bookingLocks/$(b.kamarId)).data.bookingId==bookingId;
+      }
+      allow create: if validGroup();
+      allow update: if hasRole('RENTER') && resource.data.schema == 2
+        && resource.data.mainRenterId == request.auth.uid && resource.data.bookingStatus == 'MENUNGGU_TEMAN'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookingStatus','cancelledBy'])
+        && request.resource.data.bookingStatus == 'DITOLAK' && request.resource.data.cancelledBy == request.auth.uid
+        && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/bookingLocks/$(resource.data.kamarId));
+      allow get: if hasRole('RENTER') && resource == null && bookingId.matches(request.auth.uid + '_[a-f0-9-]{36}');
+      allow read: if hasRole('RENTER') && resource.data.get('schema',0)==2 && request.auth.uid in resource.data.roommateUids;
+      function answers() {
+        let b=resource.data;
+        let d=request.resource.data;
+        let uid=request.auth.uid;
+        return eligible(uid) && b.schema==2 && uid in b.roommateUids && !(uid in b.accepted)
+          && b.bookingStatus=='MENUNGGU_TEMAN' && d.diff(b).affectedKeys().hasOnly(['bookingStatus','accepted','lockedMembers'])
+          && ((d.accepted==b.accepted && d.bookingStatus=='DITOLAK' && d.get('lockedMembers',[])==b.get('lockedMembers',[]))
+            || (d.accepted==b.accepted.concat([uid]) && d.lockedMembers==b.get('lockedMembers',[]).concat([uid])
+              && getAfter(/databases/$(database)/documents/users/$(uid)/bookingLocks/$(b.kamarId)).data.bookingId==bookingId
+              && d.bookingStatus==(d.accepted.size()==b.roommateUids.size()?'MENUNGGU_OWNER':'MENUNGGU_TEMAN')));
+      }
+      allow update: if (hasRole('RENTER') && answers()) || (hasRole('OWNER') && resource.data.ownerId==request.auth.uid
+        && resource.data.bookingStatus=='MENUNGGU_OWNER' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookingStatus','inventoryHeld'])
+        && ((request.resource.data.bookingStatus=='DITOLAK' && !request.resource.data.get('inventoryHeld',false)) || (request.resource.data.bookingStatus=='DISETUJUI' && request.resource.data.inventoryHeld
+          && eligible(resource.data.mainRenterId) && (resource.data.roommateUids.size()==0 || eligible(resource.data.roommateUids[0]))
+          && (resource.data.roommateUids.size()<2 || eligible(resource.data.roommateUids[1]))
+          && (resource.data.roommateUids.size()<3 || eligible(resource.data.roommateUids[2])) && consumedStock(bookingId,resource.data.kamarId))));
+
+
+      allow read: if (hasRole('RENTER') && (resource.data.mainRenterId == request.auth.uid
+          || (resource.data.bookingStatus == 'DISETUJUI' && request.auth.uid in resource.data.roommateUids)))
+        || (hasRole('OWNER') && resource.data.ownerId == request.auth.uid
+          && resource.data.bookingStatus == 'MENUNGGU_OWNER');
+    }
+
+    match /bookings/{id}/reviewCards/{uid} {
+      function pendingOwner() {
+        let b=get(/databases/$(database)/documents/bookings/$(id)).data;
+        return hasRole('OWNER') && b.ownerId==request.auth.uid && b.bookingStatus=='MENUNGGU_OWNER'
+          && (uid==b.mainRenterId || uid in b.roommateUids);
+      }
+      allow get: if pendingOwner();
+      function validCard() {
+        let b=getAfter(/databases/$(database)/documents/bookings/$(id)).data;
+        let p=get(/databases/$(database)/documents/users/$(uid)).data;
+        let d=request.resource.data;
+        return b.schema==2 && b.bookingStatus in ['MENUNGGU_TEMAN','MENUNGGU_OWNER']
+          && (b.mainRenterId==uid || uid in b.accepted)
+          && d.keys().hasOnly(['uid','available','nama','email','noHp','pekerjaan','kotaAsal','ktp','kk'])
+          && d.uid==uid && d.available==true && d.nama==p.name && d.email==p.email && d.noHp==p.phone
+          && d.pekerjaan==p.get('pekerjaan','') && d.kotaAsal==p.get('kotaAsal','')
+          && (!('ktp' in d) || (d.ktp==p.dokumen.ktpUrl && reviewDocument(d.ktp,uid)))
+          && (!('kk' in d) || (d.kk==p.dokumen.kkUrl && reviewDocument(d.kk,uid)));
+      }
+      allow create: if request.auth.uid==uid && eligible(uid) && validCard();
+    }
+
+    match /reservations/{id}/reviewCards/{uid} {
+      function pendingOwner() {
+        let r=get(/databases/$(database)/documents/reservations/$(id)).data;
+        return hasRole('OWNER') && r.ownerId==request.auth.uid && r.renterId==uid && r.status=='PENDING';
+      }
+      function submitsCard() {
+        let path=/databases/$(database)/documents/reservations/$(id);
+        let r=getAfter(path).data;
+        let docs=get(/databases/$(database)/documents/users/$(uid)).data.dokumen;
+        return !exists(path) && r.status=='PENDING' && r.renterId==uid
+          && request.resource.data=={'ktp':docs.ktpUrl,'kk':docs.kkUrl}
+          && reviewDocument(docs.ktpUrl,uid) && reviewDocument(docs.kkUrl,uid);
+      }
+      allow create: if request.auth.uid==uid && eligible(uid) && submitsCard();
+      allow get: if pendingOwner();
+    }
     match /reservations/{reservationId} {
+      function validTerm(start, end, total, monthly) {
+        let months = (end.year() - start.year()) * 12 + end.month() - start.month();
+        return start.date() == start && end.date() == end && months > 0
+          && (end.day() == start.day() || (end.day() < start.day()
+              && (end + duration.value(1, 'd')).day() == 1))
+          && total == monthly * months;
+      }
       function validNewReservation() {
         let data = request.resource.data;
         let kost = get(/databases/$(database)/documents/kost/$(data.kostId)).data;
@@ -296,31 +718,30 @@ service cloud.firestore {
           'isSplitBill', 'splitMemberCount', 'totalPrice', 'pricePerPerson',
           'checkInDate', 'checkOutDate', 'notes', 'createdAt', 'updatedAt'
         ];
-        return hasRole('RENTER') && data.keys().hasAll(fields) && data.keys().hasOnly(fields)
+        return hasRole('RENTER') && renter.get('verificationStatus', '') == 'TERVERIFIKASI'
+          && data.keys().hasAll(fields) && data.keys().hasOnly(fields)
           && data.kostId is string && data.kostId.size() > 0
           && data.renterId == request.auth.uid
-          && data.renterName == renter.name && data.renterEmail == renter.email
-          && data.renterPhone == renter.phone
+          && data.renterName == renter.get('name', renter.get('nama', '')) && data.renterEmail == renter.email
+          && data.renterPhone == renter.get('phone', renter.get('noHp', ''))
           && data.ownerId == kost.ownerId && data.ownerId != data.renterId
           && data.kostName == kost.name && data.kostAddress == kost.address
           && data.kostImageUrl == (kost.imageUrls.size() == 0 ? null : kost.imageUrls[0])
           && kost.get('verificationStatus', 'PROSES') == 'ACC'
-          && kost.availableRooms > 0 && data.totalPrice == kost.pricePerMonth
+          && kost.availableRooms > 0
           && data.status == 'PENDING' && data.isSplitBill is bool
-          && ((!data.isSplitBill && data.splitMemberCount == null && data.pricePerPerson == null)
-            || (data.isSplitBill && kost.isSplitBillAvailable
-              && data.splitMemberCount is int && data.splitMemberCount >= 2
-              && data.splitMemberCount <= 4
-              && data.pricePerPerson == data.totalPrice * 1.0 / data.splitMemberCount))
+          && !data.isSplitBill && data.splitMemberCount == null && data.pricePerPerson == null
+          && !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/bookingLocks/$(data.kostId))
           && data.checkInDate is timestamp
           && data.checkInDate >= request.time - duration.value(1, 'd')
           && data.checkInDate <= request.time + duration.value(91, 'd')
-          && data.checkOutDate == null
+          && ((data.checkOutDate == null && data.totalPrice == kost.pricePerMonth)
+            || (data.checkOutDate is timestamp && validTerm(data.checkInDate, data.checkOutDate, data.totalPrice, kost.pricePerMonth)))
           && (data.notes == null || (data.notes is string && data.notes.size() <= 2000))
           && data.createdAt == request.time && data.updatedAt == request.time
           && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/reservationLocks/$(data.kostId)).data.reservationId == reservationId;
       }
-      allow read: if request.auth != null
+      allow read: if activeAccount()
         && (resource.data.renterId == request.auth.uid || resource.data.ownerId == request.auth.uid);
       allow create: if validNewReservation();
       allow update: if hasRole('OWNER') && resource.data.ownerId == request.auth.uid
@@ -332,8 +753,29 @@ service cloud.firestore {
     }
 
     match /tickets/{ticketId} {
+      allow get: if hasRole('RENTER') && resource == null && ticketId.matches(request.auth.uid + '_[a-f0-9-]{36}');
+      function groupTicket() {
+        let t=request.resource.data;
+        let b=get(/databases/$(database)/documents/bookings/$(t.bookingId)).data;
+        return t.keys().hasOnly(['id','bookingId','judul','deskripsi','kategori','fotoUrl','ownerId','renterId','renterName','kamarId','namaKost','status','createdAt'])
+          && ticketId.matches(request.auth.uid + '_[a-f0-9-]{36}') && t.id==ticketId && currentResident(t.bookingId)
+          && t.kategori in ['AIR','LISTRIK','MEBEL','STRUKTUR','LAINNYA'] && t.judul is string && t.judul.size()>=5 && t.judul.size()<=100
+          && t.deskripsi is string && t.deskripsi.size()>=15 && t.deskripsi.size()<=500
+          && (t.fotoUrl==null || ownedPublicMedia(t.fotoUrl,'roomTicket',request.auth.uid))
+          && t.ownerId==b.ownerId && t.kamarId==b.kamarId && t.namaKost==b.namaKost && t.renterId==request.auth.uid
+          && t.renterName==get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+          && t.status=='MENUNGGU' && t.createdAt==request.time;
+      }
+      allow create: if hasRole('RENTER') && 'bookingId' in request.resource.data && groupTicket();
+      allow update: if hasRole('OWNER') && 'bookingId' in resource.data && resource.data.ownerId==request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt','ownerNote'])
+        && request.resource.data.updatedAt==request.time && request.resource.data.ownerNote is string && request.resource.data.ownerNote.size()<=2000
+        && ((resource.data.status=='MENUNGGU' && request.resource.data.status=='DIPROSES') || (resource.data.status=='DIPROSES' && request.resource.data.status=='SELESAI'));
+
       function validPhoto(url) {
-        return validImageUrl(url);
+        return validImageUrl(url) && ((resource != null && url in resource.data.imageUrls)
+          || ownedPublicMedia(url,'ticket',request.auth.uid) || protectedPhoto(url, mediaBase(),
+            'ticket', request.resource.data.renterId));
       }
       function validTicket() {
         let data = request.resource.data;
@@ -372,11 +814,20 @@ service cloud.firestore {
         return hasRole('RENTER') && data.renterId == request.auth.uid
           && data.renterName == renter.name
           && reservation.status == 'APPROVED' && reservation.renterId == request.auth.uid
+          && (reservation.get('checkOutDate', null) == null ||
+            (reservation.checkInDate <= request.time && request.time < reservation.checkOutDate))
           && data.ownerId == reservation.ownerId && data.kostId == reservation.kostId
           && data.kostName == reservation.kostName;
       }
-      allow read: if request.auth != null
-        && (resource.data.renterId == request.auth.uid || resource.data.ownerId == request.auth.uid);
+      function currentResident(bookingId) {
+        let b = get(/databases/$(database)/documents/bookings/$(bookingId)).data;
+        let localTime = request.time + duration.value(7, 'h');
+        return b.bookingStatus == 'DISETUJUI' && b.checkInDate <= localTime && localTime < b.checkOutDate
+          && (b.mainRenterId == request.auth.uid || request.auth.uid in b.roommateUids);
+      }
+      allow read: if hasRole('OWNER') && resource.data.ownerId == request.auth.uid;
+      allow read: if hasRole('RENTER') && ((resource.data.status in ['PENDING','IN_PROGRESS','DONE','MENUNGGU','DIPROSES','SELESAI']
+        && resource.data.renterId == request.auth.uid) || currentResident(resource.data.bookingId));
       allow create: if validTicket() && validIncidentDate() && linkedToApprovedReservation()
         && request.resource.data.status == 'PENDING' && request.resource.data.ownerNote == null
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;

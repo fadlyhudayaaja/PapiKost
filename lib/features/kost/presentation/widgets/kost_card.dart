@@ -53,8 +53,8 @@ class KostCard extends StatelessWidget {
                           height: 180,
                           width: double.infinity,
                           fit: BoxFit.cover,
-                          placeholder: (_, __) => const ShimmerBox(height: 180),
-                          errorWidget: (_, __, ___) => _imagePlaceholder(),
+                          placeholder: (_, _) => const ShimmerBox(height: 180),
+                          errorWidget: (_, _, _) => _imagePlaceholder(),
                         )
                       : _imagePlaceholder(),
                 ),

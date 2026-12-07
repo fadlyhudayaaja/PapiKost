@@ -94,7 +94,7 @@ class _HomePageState extends State<HomePage> {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   sliver: SliverList(
                     delegate: SliverChildBuilderDelegate(
-                      (_, __) => const KostCardShimmer(),
+                      (_, _) => const KostCardShimmer(),
                       childCount: 3,
                     ),
                   ),
@@ -251,7 +251,7 @@ class _HomePageState extends State<HomePage> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20),
         itemCount: filters.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, i) {
           final filter = filters[i];
           final isSelected = provider.filterType == filter['value'];
@@ -425,8 +425,8 @@ class _KostCard extends StatelessWidget {
                           height: 180,
                           width: double.infinity,
                           fit: BoxFit.cover,
-                          placeholder: (_, __) => const ShimmerBox(height: 180),
-                          errorWidget: (_, __, ___) => Container(
+                          placeholder: (_, _) => const ShimmerBox(height: 180),
+                          errorWidget: (_, _, _) => Container(
                             height: 180,
                             color: AppColors.grey200,
                             child: const Icon(

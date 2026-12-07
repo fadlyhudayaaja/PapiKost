@@ -17,6 +17,7 @@ import '../../features/renter/catalog/pages/kost_detail_page.dart';
 
 // ── Renter Reservation ──
 import '../../features/renter/reservation/pages/reservation_form_page.dart';
+import '../../features/renter/reservation/pages/my_rooms_page.dart';
 import '../../features/renter/reservation/pages/reservation_success_page.dart';
 import '../../features/kost/presentation/pages/reservation_history_page.dart';
 
@@ -44,10 +45,13 @@ import '../../features/admin/presentation/pages/admin_users_page.dart';
 import '../../features/admin/presentation/pages/owner_verification_page.dart';
 import '../../features/owner/presentation/pages/owner_verification_form_page.dart';
 import '../../features/admin/presentation/providers/admin_provider.dart';
+import '../../features/admin/presentation/pages/identity_queue_page.dart';
+import '../../features/notifications/notifications_page.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../features/auth/presentation/pages/identity_documents_page.dart';
 import '../../data/models/kost_model.dart';
-import '../../data/models/reservation_model.dart';
+import '../../data/repositories/booking_repository.dart';
 import '../../data/models/ticket_model.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -61,8 +65,11 @@ class AppRoutes {
   // ── Renter Shell tabs ──────────────────────────────────────────────────────
   static const String renterHome = '/renter';
   static const String papibot = '/papibot';
+  static const String myRooms = '/renter/rooms';
   static const String renterTickets = '/tickets';
   static const String renterProfile = '/renter/profile';
+  static const String renterDocuments = '/renter/profile/documents';
+  static const String ownerDocuments = '/owner/profile/documents';
 
   // ── Renter full-screen pages ──────────────────────────────────────────────
   static const String kostDetail = '/kost/:id';
@@ -146,6 +153,28 @@ GoRouter createRouter(AuthProvider authProvider) {
         if (role == AppConstants.roleAdmin && (inOwner || inRenter)) {
           return AppRoutes.adminDashboard;
         }
+        if (authProvider.currentUser?.hasVerifiedIdentity != true) {
+          if (role == AppConstants.roleOwner &&
+              location == AppRoutes.ownerAddKost) {
+            return AppRoutes.ownerDocuments;
+          }
+          if (role == AppConstants.roleRenter &&
+              location == AppRoutes.reservationForm) {
+            return AppRoutes.renterDocuments;
+          }
+        }
+        if (location == AppRoutes.reservationSuccess &&
+            state.extra is! BookingSummary) {
+          return AppRoutes.renterReservations;
+        }
+        if (location == AppRoutes.reservationForm) {
+          final extra = state.extra;
+          if (extra is! Map ||
+              extra['kost'] is! KostModel ||
+              extra['isSplit'] is! bool) {
+            return AppRoutes.renterHome;
+          }
+        }
         if (role != AppConstants.roleAdmin && inAdmin) {
           return _dashboardFor(role);
         }
@@ -155,34 +184,38 @@ GoRouter createRouter(AuthProvider authProvider) {
 
     routes: [
       // ── Splash ─────────────────────────────────────────────────────────────
-      GoRoute(path: AppRoutes.splash, builder: (_, __) => const SplashPage()),
+      GoRoute(path: AppRoutes.splash, builder: (_, _) => const SplashPage()),
 
       // ── Auth ───────────────────────────────────────────────────────────────
-      GoRoute(path: AppRoutes.login, builder: (_, __) => const LoginPage()),
+      GoRoute(path: AppRoutes.login, builder: (_, _) => const LoginPage()),
       GoRoute(
         path: AppRoutes.register,
-        builder: (_, __) => const RegisterPage(),
+        builder: (_, _) => const RegisterPage(),
       ),
 
       // ── Renter Shell (BottomNav) ────────────────────────────────────────────
       ShellRoute(
-        builder: (_, __, child) => RenterShellPage(child: child),
+        builder: (_, _, child) => RenterShellPage(child: child),
         routes: [
           GoRoute(
             path: AppRoutes.renterHome,
-            builder: (_, __) => const CatalogPage(),
+            builder: (_, _) => const CatalogPage(),
           ),
           GoRoute(
             path: AppRoutes.papibot,
-            builder: (_, __) => const PapibotPage(),
+            builder: (_, _) => const PapibotPage(),
+          ),
+          GoRoute(
+            path: AppRoutes.myRooms,
+            builder: (_, _) => const MyRoomsPage(),
           ),
           GoRoute(
             path: AppRoutes.renterTickets,
-            builder: (_, __) => const renter_ticket.RenterTicketListPage(),
+            builder: (_, _) => const renter_ticket.RenterTicketListPage(),
           ),
           GoRoute(
             path: AppRoutes.renterProfile,
-            builder: (_, __) => const RenterProfilePage(),
+            builder: (_, _) => const RenterProfilePage(),
           ),
         ],
       ),
@@ -209,49 +242,75 @@ GoRouter createRouter(AuthProvider authProvider) {
       ),
       GoRoute(
         path: AppRoutes.reservationSuccess,
-        builder: (_, state) => ReservationSuccessPage(
-          reservation: state.extra as ReservationModel,
-        ),
+        builder: (_, state) =>
+            ReservationSuccessPage(reservation: state.extra as BookingSummary),
       ),
       GoRoute(
         path: AppRoutes.renterReservations,
-        builder: (_, __) => const ReservationHistoryPage(),
+        builder: (_, _) => const ReservationHistoryPage(),
       ),
 
       // ── Ticket CRUD ────────────────────────────────────────────────────────
       GoRoute(
         path: AppRoutes.createTicketRenter,
-        builder: (_, __) => const TicketFormPage(),
+        builder: (_, _) => const TicketFormPage(),
       ),
       GoRoute(
         path: AppRoutes.editTicketRenter,
+        redirect: (_, state) =>
+            state.extra is TicketModel &&
+                (state.extra as TicketModel).bookingId.isEmpty
+            ? null
+            : AppRoutes.renterTickets,
         builder: (_, state) =>
             TicketFormPage(existingTicket: state.extra as TicketModel),
       ),
       GoRoute(
         path: AppRoutes.ticketDetailRenter,
+        redirect: (_, state) =>
+            state.extra is String && (state.extra as String).isNotEmpty
+            ? null
+            : AppRoutes.renterTickets,
         builder: (_, state) =>
             TicketDetailPage(ticketId: state.extra as String),
       ),
 
       // ── Profile ────────────────────────────────────────────────────────────
       GoRoute(
+        path: AppRoutes.renterDocuments,
+        builder: (_, _) => const IdentityDocumentsPage(),
+      ),
+      GoRoute(
+        path: AppRoutes.ownerDocuments,
+        builder: (_, _) => const IdentityDocumentsPage(),
+      ),
+      GoRoute(
         path: AppRoutes.editProfileRenter,
-        builder: (_, __) => const EditProfilePage(),
+        builder: (_, _) => const EditProfilePage(),
       ),
 
       // ── Admin ──────────────────────────────────────────────────────────────
       GoRoute(
         path: AppRoutes.adminDashboard,
-        builder: (_, __) => const AdminDashboardPage(),
+        builder: (_, _) => const AdminDashboardPage(),
       ),
+      for (final role in ['OWNER', 'RENTER'])
+        GoRoute(
+          path: '/admin/identity/${role.toLowerCase()}',
+          builder: (_, _) => IdentityQueuePage(role: role),
+        ),
+      for (final role in ['owner', 'renter'])
+        GoRoute(
+          path: '/$role/notifications',
+          builder: (_, _) => const NotificationsPage(),
+        ),
       GoRoute(
         path: AppRoutes.adminUsers,
-        builder: (_, __) => const AdminUsersPage(),
+        builder: (_, _) => const AdminUsersPage(),
       ),
       GoRoute(
         path: AppRoutes.adminVerifyOwners,
-        builder: (context, __) => ChangeNotifierProvider.value(
+        builder: (context, _) => ChangeNotifierProvider.value(
           value: context.read<AdminProvider>(),
           child: const OwnerVerificationPage(),
         ),
@@ -260,32 +319,32 @@ GoRouter createRouter(AuthProvider authProvider) {
       // ── Owner Shell ────────────────────────────────────────────────────────
       GoRoute(
         path: AppRoutes.ownerVerification,
-        builder: (_, __) => const OwnerVerificationFormPage(),
+        builder: (_, _) => const OwnerVerificationFormPage(),
       ),
       ShellRoute(
-        builder: (_, __, child) => OwnerShellPage(child: child),
+        builder: (_, _, child) => OwnerShellPage(child: child),
         routes: [
           GoRoute(
             path: AppRoutes.ownerDashboard,
-            builder: (_, __) => const OwnerDashboardPage(),
+            builder: (_, _) => const OwnerDashboardPage(),
           ),
           GoRoute(
             path: AppRoutes.reservationManagement,
-            builder: (_, __) => const ReservationManagementPage(),
+            builder: (_, _) => const ReservationManagementPage(),
           ),
           GoRoute(
             path: AppRoutes.ownerTickets,
-            builder: (_, __) => const OwnerTicketPage(),
+            builder: (_, _) => const OwnerTicketPage(),
           ),
           GoRoute(
             path: AppRoutes.ownerProfile,
-            builder: (_, __) => const OwnerProfilePage(),
+            builder: (_, _) => const OwnerProfilePage(),
           ),
         ],
       ),
       GoRoute(
         path: AppRoutes.ownerAddKost,
-        builder: (_, __) => const AddKostPage(),
+        builder: (_, _) => const AddKostPage(),
       ),
     ],
   );

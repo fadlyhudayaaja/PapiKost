@@ -1,4 +1,4 @@
-/// External image links stored in Firestore, without uploading image bytes.
+/// Image references stored in Firestore, including Cloudinary and external links.
 class ImageUrl {
   /// Keep the original share URL in Firestore, including its resource key.
   static String normalizeInput(String value) {

@@ -154,6 +154,7 @@ class RenterTicketProvider extends ChangeNotifier {
   }
 
   Future<TicketModel?> createTicket({
+    String? requestId,
     required String reservationId,
     required String title,
     required String description,
@@ -164,6 +165,7 @@ class RenterTicketProvider extends ChangeNotifier {
     final session = _session;
     final ticket = await _mutate(
       () => _repository.createTicket(
+        requestId: requestId,
         reservationId: reservationId,
         title: title,
         description: description,

@@ -42,7 +42,7 @@ class _OwnerVerificationPageState extends State<OwnerVerificationPage>
     return Scaffold(
       backgroundColor: AppColors.scaffold,
       appBar: AppBar(
-        title: const Text('Verifikasi Pemilik & Kamar'),
+        title: const Text('Verifikasi Berkas Pemilik'),
         bottom: TabBar(
           controller: _tabCtrl,
           tabs: [
@@ -98,7 +98,7 @@ class _OwnerVerificationPageState extends State<OwnerVerificationPage>
           ? ListView.builder(
               padding: const EdgeInsets.all(16),
               itemCount: 3,
-              itemBuilder: (_, __) => const Padding(
+              itemBuilder: (_, _) => const Padding(
                 padding: EdgeInsets.only(bottom: 12),
                 child: ListItemShimmer(),
               ),

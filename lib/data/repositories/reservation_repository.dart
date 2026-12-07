@@ -1,8 +1,10 @@
+import '../../core/config/cloudinary_config.dart';
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../core/config/local_firebase.dart';
 import '../models/reservation_model.dart';
 import 'auth_repository.dart';
 
@@ -14,9 +16,8 @@ class ReservationRepository {
   static final instance = ReservationRepository();
   final FirebaseAuth? _authOverride;
   final FirebaseFirestore? _firestoreOverride;
-  FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
-  FirebaseFirestore get _firestore =>
-      _firestoreOverride ?? FirebaseFirestore.instance;
+  FirebaseAuth get _auth => _authOverride ?? appAuth;
+  FirebaseFirestore get _firestore => _firestoreOverride ?? appFirestore;
   static const _timeout = Duration(seconds: 20);
 
   List<ReservationModel> _decode(QuerySnapshot<Map<String, dynamic>> snapshot) {
@@ -52,6 +53,9 @@ class ReservationRepository {
     required bool isSplitBill,
     int? splitMemberCount,
     required DateTime checkInDate,
+    int? months,
+    double? expectedMonthlyPrice,
+    String? requestId,
     String? notes,
   }) async {
     final user = _auth.currentUser;
@@ -77,80 +81,183 @@ class ReservationRepository {
     }
 
     // A stable document per invocation also makes automatic transaction retries idempotent.
-    final reservationRef = _firestore.collection('reservations').doc();
+    final start = DateTime.utc(date.year, date.month, date.day);
+    DateTime? end;
+    if (months != null) {
+      if (months < 1 || months > (9999 - start.year) * 12 + 12 - start.month) {
+        throw const AuthFailure('Durasi sewa tidak valid.');
+      }
+      final last = DateTime.utc(start.year, start.month + months + 1, 0);
+      end = DateTime.utc(last.year, last.month, start.day.clamp(1, last.day));
+    }
+    final reservationRef = _firestore.collection('reservations').doc(requestId);
     final kostRef = _firestore.collection('kost').doc(kostId);
     final userRef = _firestore.collection('users').doc(user.uid);
     final lockRef = userRef.collection('reservationLocks').doc(kostId);
-    return _firestore.runTransaction<ReservationModel>(
-      (transaction) async {
-        final profile = (await transaction.get(userRef)).data();
-        final kost = (await transaction.get(kostRef)).data();
-        final lock = (await transaction.get(lockRef)).data();
-        if (profile?['role'] != 'RENTER') {
-          throw const AuthFailure(
-            'Hanya akun penyewa yang dapat membuat reservasi.',
-          );
-        }
-        if (kost == null) throw const AuthFailure('Kost sudah tidak tersedia.');
-        if (kost['verificationStatus'] != 'ACC') {
-          throw const AuthFailure('Kamar belum disetujui admin.');
-        }
-        if ((kost['availableRooms'] as int) < 1) {
-          throw const AuthFailure('Kamar di kost ini sudah penuh.');
-        }
-        if (isSplitBill && kost['isSplitBillAvailable'] != true) {
-          throw const AuthFailure('Kost ini tidak menyediakan sewa patungan.');
-        }
-        if (lock != null) {
-          final previous = await transaction.get(
-            _firestore
-                .collection('reservations')
-                .doc(lock['reservationId'] as String),
-          );
-          if (previous.data()?['status'] != 'REJECTED') {
-            throw const AuthFailure(
-              'Kamu sudah memiliki reservasi aktif di kost ini. Periksa riwayat reservasi.',
-            );
+    return _firestore
+        .runTransaction<ReservationModel>(
+          (transaction) async {
+            final profile = (await transaction.get(userRef)).data();
+            final kost = (await transaction.get(kostRef)).data();
+            final lock = (await transaction.get(lockRef)).data();
+            if (profile == null || profile['role'] != 'RENTER') {
+              throw const AuthFailure(
+                'Hanya akun penyewa yang dapat membuat reservasi.',
+              );
+            }
+            if (profile['verificationStatus'] != 'TERVERIFIKASI' ||
+                (profile.containsKey('isActive') &&
+                    profile['isActive'] != true)) {
+              throw const AuthFailure('Verifikasi berkas penyewa diperlukan.');
+            }
+            if (requestId != null && lock?['reservationId'] == requestId) {
+              final saved = (await transaction.get(reservationRef)).data();
+              if (saved != null &&
+                  saved['renterId'] == user.uid &&
+                  saved['kostId'] == kostId) {
+                final existing = ReservationModel.fromJson({
+                  ...saved,
+                  'id': requestId,
+                });
+                if (existing.status != 'PENDING' ||
+                    existing.notes != notes?.trim() ||
+                    !existing.checkInDate.isAtSameMomentAs(start) ||
+                    end == null ||
+                    existing.checkOutDate?.isAtSameMomentAs(end) != true ||
+                    (expectedMonthlyPrice != null &&
+                        existing.totalPrice !=
+                            expectedMonthlyPrice * (months ?? 1))) {
+                  throw const AuthFailure(
+                    'Pengajuan sebelumnya sudah tercatat. Periksa riwayat reservasi.',
+                  );
+                }
+                return existing;
+              }
+            }
+            if (kost == null) {
+              throw const AuthFailure('Kost sudah tidak tersedia.');
+            }
+            if (kost['verificationStatus'] != 'ACC') {
+              throw const AuthFailure('Kamar belum disetujui admin.');
+            }
+            if ((kost['availableRooms'] as int) < 1) {
+              throw const AuthFailure('Kamar di kost ini sudah penuh.');
+            }
+            if (isSplitBill && kost['isSplitBillAvailable'] != true) {
+              throw const AuthFailure(
+                'Kost ini tidak menyediakan sewa patungan.',
+              );
+            }
+            if (isSplitBill &&
+                splitMemberCount! > (kost['kapasitas'] as int? ?? 4)) {
+              throw const AuthFailure(
+                'Jumlah penghuni melebihi kapasitas kamar.',
+              );
+            }
+            if (lock != null) {
+              final previous = await transaction.get(
+                _firestore
+                    .collection('reservations')
+                    .doc(lock['reservationId'] as String),
+              );
+              if (previous.data()?['status'] != 'REJECTED') {
+                throw const AuthFailure(
+                  'Kamu sudah memiliki reservasi aktif di kost ini. Periksa riwayat reservasi.',
+                );
+              }
+            }
+            final price = (kost['pricePerMonth'] as num).toDouble();
+            if (expectedMonthlyPrice != null && price != expectedMonthlyPrice) {
+              throw const AuthFailure(
+                'Harga sewa berubah. Buka kembali detail kost untuk melihat harga terbaru.',
+              );
+            }
+            final photos = List<String>.from(kost['imageUrls'] as List? ?? []);
+            final data = <String, dynamic>{
+              'ownerId': kost['ownerId'],
+              'kostId': kostId,
+              'kostName': kost['name'],
+              'kostAddress': kost['address'],
+              'kostImageUrl': photos.isEmpty ? null : photos.first,
+              'renterId': user.uid,
+              'renterName': profile['name'] ?? profile['nama'],
+              'renterEmail': profile['email'],
+              'renterPhone': profile['phone'] ?? profile['noHp'],
+              'status': 'PENDING',
+              'isSplitBill': isSplitBill,
+              'splitMemberCount': splitMemberCount,
+              'totalPrice': price * (months ?? 1),
+              'pricePerPerson': isSplitBill ? price / splitMemberCount! : null,
+              'checkInDate': Timestamp.fromDate(end == null ? date : start),
+              'checkOutDate': end == null ? null : Timestamp.fromDate(end),
+              'notes': notes?.trim(),
+              'createdAt': FieldValue.serverTimestamp(),
+              'updatedAt': FieldValue.serverTimestamp(),
+            };
+            transaction.set(reservationRef, data);
+            final documents = profile['dokumen'];
+            if (documents is Map &&
+                CloudinaryConfig.isReviewDocument(documents['ktpUrl'] ?? '') &&
+                CloudinaryConfig.isReviewDocument(documents['kkUrl'] ?? '')) {
+              transaction.set(
+                reservationRef.collection('reviewCards').doc(user.uid),
+                {'ktp': documents['ktpUrl'], 'kk': documents['kkUrl']},
+              );
+            }
+            transaction.set(lockRef, {
+              'renterId': user.uid,
+              'kostId': kostId,
+              'reservationId': reservationRef.id,
+            });
+            return ReservationModel.fromJson({
+              ...data,
+              'id': reservationRef.id,
+              'createdAt': now,
+            });
+          },
+          timeout: _timeout,
+          maxAttempts: 3,
+        )
+        .onError<FirebaseException>((error, stack) async {
+          if (error.code == 'permission-denied' &&
+              requestId != null &&
+              _auth.currentUser?.uid == user.uid) {
+            // Older bookings also block solo reservations, but their locks are server-only.
+            final message = await _existingBookingMessage(user.uid, kostId);
+            if (message != null && _auth.currentUser?.uid == user.uid) {
+              throw AuthFailure(message);
+            }
           }
+          Error.throwWithStackTrace(error, stack);
+        });
+  }
+
+  Future<String?> _existingBookingMessage(String uid, String kostId) async {
+    try {
+      final bookings = await _firestore
+          .collection('bookings')
+          .where('mainRenterId', isEqualTo: uid)
+          .where('kamarId', isEqualTo: kostId)
+          .get(const GetOptions(source: Source.server))
+          .timeout(_timeout);
+      for (final doc in bookings.docs) {
+        final booking = doc.data();
+        switch (booking['bookingStatus']) {
+          case 'DISETUJUI':
+            if (booking['inventoryHeld'] == true) {
+              return 'Kamu sudah punya sewa yang disetujui untuk kost ini. Lihat Riwayat Reservasi → Booking lainnya.';
+            }
+          case 'MENUNGGU_OWNER':
+          case 'MENUNGGU_TEMAN':
+            return 'Pengajuan untuk kost ini masih menunggu konfirmasi. Lihat Riwayat Reservasi → Booking lainnya.';
         }
-        final price = (kost['pricePerMonth'] as num).toDouble();
-        final photos = List<String>.from(kost['imageUrls'] as List? ?? []);
-        final data = <String, dynamic>{
-          'ownerId': kost['ownerId'],
-          'kostId': kostId,
-          'kostName': kost['name'],
-          'kostAddress': kost['address'],
-          'kostImageUrl': photos.isEmpty ? null : photos.first,
-          'renterId': user.uid,
-          'renterName': profile!['name'],
-          'renterEmail': profile['email'],
-          'renterPhone': profile['phone'],
-          'status': 'PENDING',
-          'isSplitBill': isSplitBill,
-          'splitMemberCount': splitMemberCount,
-          'totalPrice': price,
-          'pricePerPerson': isSplitBill ? price / splitMemberCount! : null,
-          'checkInDate': Timestamp.fromDate(date),
-          'checkOutDate': null,
-          'notes': notes?.trim(),
-          'createdAt': FieldValue.serverTimestamp(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        };
-        transaction.set(reservationRef, data);
-        transaction.set(lockRef, {
-          'renterId': user.uid,
-          'kostId': kostId,
-          'reservationId': reservationRef.id,
-        });
-        return ReservationModel.fromJson({
-          ...data,
-          'id': reservationRef.id,
-          'createdAt': now,
-        });
-      },
-      timeout: _timeout,
-      maxAttempts: 3,
-    );
+      }
+    } on FirebaseException {
+      // Preserve the original denial when the explanation cannot be verified.
+    } on TimeoutException {
+      return null;
+    }
+    return null;
   }
 
   Future<void> respond(String id, {required bool approve}) async {
@@ -187,12 +294,28 @@ class ReservationRepository {
               'Kamar sudah penuh. Reservasi tidak dapat disetujui.',
             );
           }
+          if (available == 1 && kost.containsKey('kapasitas')) {
+            transaction.update(_firestore.collection('rooms').doc(kostRef.id), {
+              'isAvailable': false,
+            });
+          }
           transaction.update(kostRef, {
             'availableRooms': available - 1,
             'lastReservationId': id,
             'updatedAt': FieldValue.serverTimestamp(),
           });
         }
+        final noticeId = 'solo-$id-$target';
+        transaction.set(_firestore.collection('notifications').doc(noticeId), {
+          'id': noticeId,
+          'referenceId': id,
+          'recipientUid': reservation['renterId'],
+          'type': 'STATUS_BOOKING',
+          'title': 'Keputusan sewa',
+          'message': target,
+          'isRead': false,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
         transaction.update(ref, {
           'status': target,
           'updatedAt': FieldValue.serverTimestamp(),

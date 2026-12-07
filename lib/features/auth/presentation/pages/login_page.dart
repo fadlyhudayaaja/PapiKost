@@ -20,7 +20,6 @@ class _LoginPageState extends State<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
-  bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -146,18 +145,8 @@ class _LoginPageState extends State<LoginPage> {
                   label: 'Password',
                   hint: 'Masukkan password',
                   prefixIcon: Icons.lock_outline_rounded,
-                  obscureText: _obscurePassword,
+                  obscureText: true,
                   textInputAction: TextInputAction.done,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      color: AppColors.grey400,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                  ),
                   validator: (v) {
                     if (v == null || v.isEmpty) {
                       return 'Password wajib diisi';

@@ -49,9 +49,9 @@ class KostListTile extends StatelessWidget {
                       width: 80,
                       height: 80,
                       fit: BoxFit.cover,
-                      placeholder: (_, __) =>
+                      placeholder: (_, _) =>
                           const ShimmerBox(width: 80, height: 80),
-                      errorWidget: (_, __, ___) => Container(
+                      errorWidget: (_, _, _) => Container(
                         width: 80,
                         height: 80,
                         color: AppColors.grey200,

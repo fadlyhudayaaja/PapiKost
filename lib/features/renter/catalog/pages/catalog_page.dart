@@ -12,6 +12,7 @@ import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/shimmer_loading.dart';
 import '../../../../data/models/kost_model.dart';
 import '../../../../data/repositories/kost_repository.dart';
+import '../../../notifications/notifications_page.dart';
 
 // ─── ViewState enum lokal ────────────────────────────────────────────────────
 enum _CatalogState { loading, empty, error, success }
@@ -155,11 +156,7 @@ class _CatalogPageState extends State<CatalogPage> {
                   ],
                 ),
               ),
-              IconButton(
-                onPressed: () => _loadKost(),
-                tooltip: 'Muat ulang',
-                icon: const Icon(Icons.refresh_rounded, color: AppColors.white),
-              ),
+              const NotificationBell(),
             ],
           ),
           const SizedBox(height: 14),
@@ -226,7 +223,7 @@ class _CatalogPageState extends State<CatalogPage> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         itemCount: _filters.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
           final f = _filters[i];
           final isSelected = _filterType == f['value'];
@@ -260,7 +257,7 @@ class _CatalogPageState extends State<CatalogPage> {
         return ListView.builder(
           padding: const EdgeInsets.all(16),
           itemCount: 5,
-          itemBuilder: (_, __) => const Padding(
+          itemBuilder: (_, _) => const Padding(
             padding: EdgeInsets.only(bottom: 16),
             child: KostCardShimmer(),
           ),
@@ -360,8 +357,8 @@ class _KostCard extends StatelessWidget {
                           height: 180,
                           width: double.infinity,
                           fit: BoxFit.cover,
-                          placeholder: (_, __) => const ShimmerBox(height: 180),
-                          errorWidget: (_, __, ___) => _imagePlaceholder(),
+                          placeholder: (_, _) => const ShimmerBox(height: 180),
+                          errorWidget: (_, _, _) => _imagePlaceholder(),
                         )
                       : _imagePlaceholder(),
                 ),
@@ -421,9 +418,9 @@ class _KostCard extends StatelessWidget {
                         ),
                       ),
                       if (kost.rating != null) ...[
-                        const Icon(
+                        Icon(
                           Icons.star_rounded,
-                          color: Color(0xFFFFB300),
+                          color: AppColors.star,
                           size: 16,
                         ),
                         const SizedBox(width: 2),
@@ -523,10 +520,10 @@ class _TypeBadge extends StatelessWidget {
   const _TypeBadge({required this.type});
   @override
   Widget build(BuildContext context) {
-    final color = switch (type) {
-      'PUTRA' => const Color(0xFF1565C0),
-      'PUTRI' => const Color(0xFFAD1457),
-      _ => const Color(0xFF2E7D32),
+    final color = switch (type.toUpperCase()) {
+      'PUTRA' => AppColors.kostTypePutra,
+      'PUTRI' => AppColors.kostTypePutri,
+      _ => AppColors.kostTypeCampur,
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

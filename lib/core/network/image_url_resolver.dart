@@ -66,7 +66,7 @@ class ImageUrlResolver {
             followRedirects: false,
             validateStatus: (status) =>
                 status != null && status >= 200 && status < 400,
-            headers: {'Accept': 'text/html', 'User-Agent': 'Mozilla/5.0'},
+            headers: {'Accept': 'text/html'},
           ),
         );
         final location = response.headers.value('location');

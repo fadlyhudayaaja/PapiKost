@@ -1,4 +1,6 @@
-import '../../../../core/utils/image_url.dart';
+import 'package:uuid/uuid.dart';
+import '../../../../core/widgets/photo_upload_field.dart';
+import '../../../../data/models/picked_photo.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -21,6 +23,7 @@ class TicketFormPage extends StatefulWidget {
 }
 
 class _TicketFormPageState extends State<TicketFormPage> {
+  final _requestId = const Uuid().v4();
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _titleCtrl, _descCtrl;
   late final List<TextEditingController> _photoControllers;
@@ -29,6 +32,7 @@ class _TicketFormPageState extends State<TicketFormPage> {
   String? _uid, _reservationId;
   Future<List<ReservationModel>>? _choices;
   bool get _isEdit => widget.existingTicket != null;
+  final Set<int> _uploads = {};
 
   @override
   void initState() {
@@ -57,6 +61,7 @@ class _TicketFormPageState extends State<TicketFormPage> {
     final uid = context.watch<AuthProvider>().currentUser?.id;
     if (_uid != uid) {
       _uid = uid;
+      _uploads.clear();
       if (!_isEdit) {
         _reservationId = null;
         _choices = uid == null
@@ -104,7 +109,7 @@ class _TicketFormPageState extends State<TicketFormPage> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_uploads.isNotEmpty || !_formKey.currentState!.validate()) return;
     final provider = context.read<RenterTicketProvider>();
     if (provider.isSubmitting) return;
     try {
@@ -125,6 +130,7 @@ class _TicketFormPageState extends State<TicketFormPage> {
       } else {
         if (_reservationId == null) return;
         result = await provider.createTicket(
+          requestId: _requestId,
           reservationId: _reservationId!,
           title: _titleCtrl.text,
           description: _descCtrl.text,
@@ -252,24 +258,28 @@ class _TicketFormPageState extends State<TicketFormPage> {
             ),
             const SizedBox(height: 16),
             ExpansionTile(
+              maintainState: true,
               tilePadding: EdgeInsets.zero,
               title: const Text('Foto (opsional)'),
-              subtitle: const Text('Maksimal 3 tautan foto HTTPS'),
+              subtitle: const Text('Pilih maksimal 3 foto'),
               children: List.generate(
                 3,
                 (i) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: AppTextField(
+                  child: PhotoUploadField(
+                    key: ValueKey('ticket-photo-$i'),
+                    urlKey: ValueKey('ticket-photo-url-$i'),
                     controller: _photoControllers[i],
-                    label: 'Tautan Foto ${i + 1}',
-                    hint: 'https://...',
-                    maxLength: 2048,
-                    validator: (value) {
-                      final url = ImageUrl.normalizeInput(value ?? '');
-                      return url.isEmpty || ImageUrl.isValid(url)
-                          ? null
-                          : 'Masukkan tautan foto HTTPS yang valid.';
-                    },
+                    label: 'Foto ${i + 1}',
+                    purpose: PhotoPurpose.ticket,
+                    readOnly: provider.isSubmitting,
+                    onBusyChanged: (busy) => setState(() {
+                      if (busy) {
+                        _uploads.add(i);
+                      } else {
+                        _uploads.remove(i);
+                      }
+                    }),
                   ),
                 ),
               ),
@@ -279,7 +289,9 @@ class _TicketFormPageState extends State<TicketFormPage> {
               text: _isEdit ? 'Simpan Perubahan' : 'Kirim Laporan',
               isFullWidth: true,
               isLoading: provider.isSubmitting,
-              onPressed: provider.isSubmitting ? null : _submit,
+              onPressed: provider.isSubmitting || _uploads.isNotEmpty
+                  ? null
+                  : _submit,
             ),
           ],
         ),
@@ -294,7 +306,7 @@ class _TicketFormPageState extends State<TicketFormPage> {
       appBar: AppBar(
         title: Text(_isEdit ? 'Edit Laporan' : 'Buat Laporan Baru'),
       ),
-      body: _uid == null
+      body: _uid == null || (_isEdit && widget.existingTicket!.renterId != _uid)
           ? const Center(child: Text('Silakan login sebagai penyewa.'))
           : _isEdit
           ? _form([])
@@ -316,9 +328,9 @@ class _TicketFormPageState extends State<TicketFormPage> {
                     icon: Icons.home_outlined,
                     title: 'Belum ada reservasi yang disetujui',
                     subtitle:
-                        'Laporan dapat dibuat untuk kost setelah pemilik menyetujui reservasimu.',
-                    buttonLabel: 'Muat Ulang',
-                    onButtonTap: _reloadChoices,
+                        'Untuk sewa baru, buka Kamar Saya dan pilih kamar yang sedang ditempati.',
+                    buttonLabel: 'Kamar Saya',
+                    onButtonTap: () => context.go('/renter/rooms'),
                   );
                 }
                 return _form(choices);

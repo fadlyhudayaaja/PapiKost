@@ -1,3 +1,6 @@
+import 'package:image_picker/image_picker.dart';
+import '../../../../data/models/picked_photo.dart';
+import '../../../../data/repositories/cloudinary_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -22,6 +25,27 @@ class _EditProfilePageState extends State<EditProfilePage> {
   final _phoneCtrl = TextEditingController();
   final _bioCtrl = TextEditingController();
 
+  String? _avatarUrl;
+  Future<void> _pickAvatar() async {
+    if (_isSubmitting) return;
+    setState(() => _isSubmitting = true);
+    try {
+      final repo = context.read<CloudinaryRepository>();
+      final photo = await repo.pickPhoto(ImageSource.gallery);
+      if (photo == null || !mounted) return;
+      final url = await repo.uploadPhoto(photo, PhotoPurpose.avatar);
+      if (mounted) setState(() => _avatarUrl = url);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.toString())));
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
   bool _isLoading = true;
   bool _isSubmitting = false;
 
@@ -35,6 +59,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
     try {
       final auth = context.read<AuthProvider>();
       final user = auth.currentUser!;
+      _avatarUrl = user.avatarUrl;
       _nameCtrl.text = user.name;
       _phoneCtrl.text = user.phone;
       _bioCtrl.text = user.bio ?? '';
@@ -60,10 +85,12 @@ class _EditProfilePageState extends State<EditProfilePage> {
       final success = await auth.updateProfile(
         name: _nameCtrl.text.trim(),
         phone: _phoneCtrl.text.trim(),
+        avatarUrl: _avatarUrl,
         bio: _bioCtrl.text.trim().isEmpty ? null : _bioCtrl.text.trim(),
       );
-      if (!success)
+      if (!success) {
         throw Exception(auth.errorMessage ?? 'Gagal menyimpan profil.');
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -108,13 +135,7 @@ class _EditProfilePageState extends State<EditProfilePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.scaffold,
-      appBar: AppBar(
-        title: const Text('Edit Profil'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_rounded),
-          onPressed: () => context.pop(false),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Edit Profil')),
       body: _isLoading
           ? const Center(
               child: CircularProgressIndicator(color: AppColors.primary),
@@ -129,43 +150,49 @@ class _EditProfilePageState extends State<EditProfilePage> {
                     children: [
                       // ── Avatar ────────────────────────────────────────
                       Center(
-                        child: Stack(
-                          children: [
-                            CircleAvatar(
-                              radius: 50,
-                              backgroundColor: AppColors.primary.withValues(
-                                alpha: 0.1,
-                              ),
-                              child: Text(
-                                _nameCtrl.text.isNotEmpty
-                                    ? _nameCtrl.text[0].toUpperCase()
-                                    : 'U',
-                                style: AppTextStyles.displayLarge.copyWith(
-                                  color: AppColors.primary,
+                        child: InkWell(
+                          onTap: _isSubmitting ? null : _pickAvatar,
+                          child: Stack(
+                            children: [
+                              CircleAvatar(
+                                radius: 50,
+                                foregroundImage: _avatarUrl == null
+                                    ? null
+                                    : NetworkImage(_avatarUrl!),
+                                backgroundColor: AppColors.primary.withValues(
+                                  alpha: 0.1,
                                 ),
-                              ),
-                            ),
-                            Positioned(
-                              bottom: 0,
-                              right: 0,
-                              child: Container(
-                                padding: const EdgeInsets.all(8),
-                                decoration: BoxDecoration(
-                                  color: AppColors.secondary,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppColors.white,
-                                    width: 2,
+                                child: Text(
+                                  _nameCtrl.text.isNotEmpty
+                                      ? _nameCtrl.text[0].toUpperCase()
+                                      : 'U',
+                                  style: AppTextStyles.displayLarge.copyWith(
+                                    color: AppColors.primary,
                                   ),
                                 ),
-                                child: const Icon(
-                                  Icons.camera_alt_rounded,
-                                  color: AppColors.white,
-                                  size: 16,
+                              ),
+                              Positioned(
+                                bottom: 0,
+                                right: 0,
+                                child: Container(
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.secondary,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: AppColors.white,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: const Icon(
+                                    Icons.camera_alt_rounded,
+                                    color: AppColors.white,
+                                    size: 16,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 8),

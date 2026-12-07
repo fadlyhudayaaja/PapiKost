@@ -61,7 +61,7 @@ class _RenterTicketListPageState extends State<RenterTicketListPage> {
         return ListView.builder(
           padding: const EdgeInsets.all(16),
           itemCount: 4,
-          itemBuilder: (_, __) => const Padding(
+          itemBuilder: (_, _) => const Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: ListItemShimmer(),
           ),
@@ -287,7 +287,8 @@ class _TicketCard extends StatelessWidget {
                   ),
                   const Spacer(),
                   // Edit hanya jika belum selesai
-                  if (ticket.status == AppConstants.ticketStatusPending)
+                  if (ticket.bookingId.isEmpty &&
+                      ticket.status == AppConstants.ticketStatusPending)
                     IconButton(
                       icon: const Icon(
                         Icons.edit_outlined,
@@ -328,35 +329,21 @@ class _TicketCard extends StatelessWidget {
   String get _categoryLabel =>
       TicketRepository.categoryLabels[ticket.category] ?? ticket.category;
 
-  Color get _categoryColor {
-    switch (ticket.category) {
-      case 'LISTRIK':
-        return const Color(0xFFF57F17);
-      case 'AIR':
-        return const Color(0xFF0288D1);
-      case 'MEBEL':
-        return const Color(0xFF6D4C41);
-      case 'STRUKTUR':
-        return const Color(0xFF37474F);
-      default:
-        return AppColors.grey500;
-    }
-  }
+  Color get _categoryColor => switch (ticket.category) {
+    'LISTRIK' => AppColors.catListrik,
+    'AIR' => AppColors.catAir,
+    'MEBEL' => AppColors.catMebel,
+    'STRUKTUR' => AppColors.catStruktur,
+    _ => AppColors.catLainnya,
+  };
 
-  IconData get _categoryIcon {
-    switch (ticket.category) {
-      case 'LISTRIK':
-        return Icons.bolt_rounded;
-      case 'AIR':
-        return Icons.water_drop_rounded;
-      case 'MEBEL':
-        return Icons.weekend_rounded;
-      case 'STRUKTUR':
-        return Icons.foundation_rounded;
-      default:
-        return Icons.build_outlined;
-    }
-  }
+  IconData get _categoryIcon => switch (ticket.category) {
+    'LISTRIK' => Icons.bolt_rounded,
+    'AIR' => Icons.water_drop_rounded,
+    'MEBEL' => Icons.chair_rounded,
+    'STRUKTUR' => Icons.foundation_rounded,
+    _ => Icons.build_outlined,
+  };
 }
 
 class _StatusChip extends StatelessWidget {

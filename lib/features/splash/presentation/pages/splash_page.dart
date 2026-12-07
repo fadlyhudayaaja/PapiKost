@@ -163,10 +163,10 @@ class _SplashPageState extends State<SplashPage>
             end: Alignment.bottomRight,
             stops: [0.0, 0.45, 0.75, 1.0],
             colors: [
-              Color(0xFF0D1B3E), // Deep Navy
-              Color(0xFF1A3C6E), // Primary Navy
-              Color(0xFF0D4A6B), // Navy-Teal transition
-              Color(0xFF0A7A8C), // Cyan/Teal
+              AppColors.splashBg,
+              AppColors.splashBgLighter,
+              AppColors.secondaryDark,
+              AppColors.secondary,
             ],
           ),
         ),
@@ -175,7 +175,7 @@ class _SplashPageState extends State<SplashPage>
             // ── Layer 1: Partikel bintang mengambang (dekorasi) ──
             AnimatedBuilder(
               animation: _particleFade,
-              builder: (_, __) => Opacity(
+              builder: (_, _) => Opacity(
                 opacity: _particleFade.value,
                 child: _FloatingParticles(screenSize: size),
               ),
@@ -205,7 +205,7 @@ class _SplashPageState extends State<SplashPage>
                   // Judul + Tagline
                   AnimatedBuilder(
                     animation: _masterCtrl,
-                    builder: (_, __) => _AnimatedTitle(
+                    builder: (_, _) => _AnimatedTitle(
                       titleSlide: _titleSlide,
                       titleFade: _titleFade,
                       taglineFade: _taglineFade,
@@ -217,7 +217,7 @@ class _SplashPageState extends State<SplashPage>
                   // Bottom branding + loading
                   AnimatedBuilder(
                     animation: _bottomFade,
-                    builder: (_, __) => Opacity(
+                    builder: (_, _) => Opacity(
                       opacity: _bottomFade.value,
                       child: const _BottomBrand(),
                     ),
@@ -311,7 +311,7 @@ class _AnimatedLogo extends StatelessWidget {
               // ── Glow ring luar ──
               AnimatedBuilder(
                 animation: glowAnim,
-                builder: (_, __) => Container(
+                builder: (_, _) => Container(
                   width: 130,
                   height: 130,
                   decoration: BoxDecoration(
@@ -346,9 +346,9 @@ class _AnimatedLogo extends StatelessWidget {
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      Color(0xFF2A5BA8),
-                      Color(0xFF1A3C6E),
-                      Color(0xFF0D4A6B),
+                      AppColors.primaryLight,
+                      AppColors.primary,
+                      AppColors.secondaryDark,
                     ],
                   ),
                   border: Border.all(
@@ -375,13 +375,10 @@ class _AnimatedLogo extends StatelessWidget {
                   height: 34,
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF00E5FF), Color(0xFF00BCD4)],
+                      colors: [AppColors.papibotAccent, AppColors.secondary],
                     ),
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: const Color(0xFF0D1B3E),
-                      width: 2.5,
-                    ),
+                    border: Border.all(color: AppColors.splashBg, width: 2.5),
                     boxShadow: [
                       BoxShadow(
                         color: AppColors.secondary.withValues(alpha: 0.5),
@@ -462,7 +459,7 @@ class _AnimatedTitle extends StatelessWidget {
             opacity: titleFade,
             child: ShaderMask(
               shaderCallback: (bounds) => const LinearGradient(
-                colors: [Colors.white, Color(0xFFB2EBF2)],
+                colors: [Colors.white, AppColors.secondaryLight],
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
               ).createShader(bounds),
@@ -616,7 +613,7 @@ class _FloatingParticlesState extends State<_FloatingParticles>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _floatCtrl,
-      builder: (_, __) {
+      builder: (_, _) {
         return CustomPaint(
           size: widget.screenSize,
           painter: _ParticlePainter(
@@ -674,7 +671,7 @@ class _ParticlePainter extends CustomPainter {
       // Cross/shimmer pada partikel lebih besar
       if (p.size > 3.5) {
         final shimmerPaint = Paint()
-          ..color = const Color(0xFF00E5FF).withValues(alpha: p.opacity * 0.4)
+          ..color = AppColors.papibotAccent.withValues(alpha: p.opacity * 0.4)
           ..strokeWidth = 0.8
           ..style = PaintingStyle.stroke;
 
@@ -738,7 +735,7 @@ class _BottomBrandState extends State<_BottomBrand>
         // Loading dots
         AnimatedBuilder(
           animation: _pulseAnim,
-          builder: (_, __) => Row(
+          builder: (_, _) => Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(3, (i) {
               // Delay per titik untuk efek wave

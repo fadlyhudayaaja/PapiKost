@@ -121,8 +121,8 @@ class _KostDetailPageState extends State<KostDetailPage> {
                         return UrlImage(
                           imageUrl: kost.imageUrls[index],
                           fit: BoxFit.cover,
-                          placeholder: (_, __) => const ShimmerBox(height: 280),
-                          errorWidget: (_, __, ___) => Container(
+                          placeholder: (_, _) => const ShimmerBox(height: 280),
+                          errorWidget: (_, _, _) => Container(
                             color: AppColors.grey200,
                             child: const Icon(
                               Icons.home_outlined,

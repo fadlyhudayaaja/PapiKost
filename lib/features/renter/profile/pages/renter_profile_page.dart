@@ -4,7 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../../../../core/router/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/shimmer_loading.dart';
 import '../../../../data/models/user_model.dart';
 import '../../../../data/repositories/auth_repository.dart';
@@ -38,10 +39,9 @@ class _RenterProfilePageState extends State<RenterProfilePage> {
     try {
       final auth = context.read<AuthProvider>();
       await auth.refreshProfile();
-      final user = auth.currentUser!;
       if (!mounted) return;
       setState(() {
-        _user = user;
+        _user = auth.currentUser!;
         _state = _ProfileState.success;
       });
     } catch (e) {
@@ -60,34 +60,30 @@ class _RenterProfilePageState extends State<RenterProfilePage> {
       body: RefreshIndicator(
         color: AppColors.primary,
         onRefresh: _load,
-        child: _buildBody(),
+        child: switch (_state) {
+          _ProfileState.loading => _buildSkeleton(),
+          _ProfileState.error => ErrorState(message: _error, onRetry: _load),
+          _ProfileState.success => _buildProfile(_user!),
+        },
       ),
     );
   }
 
-  Widget _buildBody() {
-    return switch (_state) {
-      _ProfileState.loading => _buildSkeleton(),
-      _ProfileState.error => ErrorState(message: _error, onRetry: _load),
-      _ProfileState.success => _buildProfile(_user!),
-    };
-  }
-
   Widget _buildSkeleton() {
     return ListView(
-      children: [
-        const ShimmerBox(height: 220, borderRadius: 0),
-        const Padding(
+      children: const [
+        ShimmerBox(height: 220, borderRadius: 0),
+        Padding(
           padding: EdgeInsets.all(20),
           child: Column(
             children: [
               ShimmerBox(height: 20, width: 160),
               SizedBox(height: 10),
-              ShimmerBox(height: 14, width: 200),
+              ShimmerBox(height: 14, width: 220),
               SizedBox(height: 24),
-              ShimmerBox(height: 80),
+              ShimmerBox(height: 100),
               SizedBox(height: 12),
-              ShimmerBox(height: 80),
+              ShimmerBox(height: 160),
             ],
           ),
         ),
@@ -100,12 +96,12 @@ class _RenterProfilePageState extends State<RenterProfilePage> {
 
     return CustomScrollView(
       slivers: [
-        // ── Header ──
         SliverAppBar(
-          expandedHeight: 200,
+          expandedHeight: 220,
           pinned: true,
           automaticallyImplyLeading: false,
           flexibleSpace: FlexibleSpaceBar(
+            collapseMode: CollapseMode.pin,
             background: Container(
               decoration: const BoxDecoration(
                 gradient: AppColors.primaryGradient,
@@ -114,35 +110,44 @@ class _RenterProfilePageState extends State<RenterProfilePage> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 8),
                     CircleAvatar(
-                      radius: 44,
+                      radius: 42,
+                        foregroundImage: user.avatarUrl == null ? null : NetworkImage(user.avatarUrl!),
                       backgroundColor: AppColors.white.withValues(alpha: 0.2),
                       child: Text(
                         user.name.isNotEmpty ? user.name[0].toUpperCase() : 'U',
-                        style: AppTextStyles.displayMedium.copyWith(
+                        style: const TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w700,
                           color: AppColors.white,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                     Text(
                       user.name,
-                      style: AppTextStyles.h3.copyWith(color: AppColors.white),
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.white,
+                      ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 4,
+                        horizontal: 14,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
                         color: AppColors.white.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      child: Text(
+                      child: const Text(
                         'Penyewa Kost',
-                        style: AppTextStyles.labelSmall.copyWith(
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.white,
                         ),
                       ),
@@ -152,111 +157,128 @@ class _RenterProfilePageState extends State<RenterProfilePage> {
               ),
             ),
           ),
+          title: Text(
+            user.name,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppColors.white,
+            ),
+          ),
         ),
 
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ── Info Section ──
-                _SectionCard(
-                  title: 'Informasi Akun',
-                  children: [
-                    _InfoTile(
-                      icon: Icons.email_outlined,
-                      label: 'Email',
-                      value: user.email.isNotEmpty ? user.email : '-',
-                    ),
-                    _InfoTile(
-                      icon: Icons.phone_outlined,
-                      label: 'Nomor HP',
-                      value: user.phone.isNotEmpty ? user.phone : '-',
-                    ),
-                    if (user.bio != null && user.bio!.isNotEmpty)
-                      _InfoTile(
-                        icon: Icons.description_outlined,
-                        label: 'Bio',
-                        value: user.bio!,
-                      ),
-                    _InfoTile(
-                      icon: Icons.verified_outlined,
-                      label: 'Status',
-                      value: user.isVerified
-                          ? 'Terverifikasi'
-                          : 'Belum Terverifikasi',
-                      valueColor: user.isVerified
-                          ? AppColors.success
-                          : AppColors.warning,
-                    ),
-                  ],
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              // ── Status verifikasi banner ──────────────────────────────
+              if (!user.hasVerifiedIdentity) ...[
+                _VerificationBanner(
+                  onTap: () => context.push(AppRoutes.renterDocuments),
                 ),
                 const SizedBox(height: 16),
+              ],
 
-                // ── Aktivitas ──
-                _SectionCard(
-                  title: 'Aktivitas Saya',
-                  children: [
-                    _MenuTile(
-                      icon: Icons.receipt_long_outlined,
-                      label: 'Riwayat Reservasi',
-                      onTap: () => context.push(AppRoutes.renterReservations),
+              // ── Informasi Akun ────────────────────────────────────────
+              SectionCard(
+                title: 'Informasi Akun',
+                icon: Icons.person_outline_rounded,
+                children: [
+                  InfoRow(
+                    icon: Icons.email_outlined,
+                    label: 'Email',
+                    value: user.email.isNotEmpty ? user.email : '-',
+                  ),
+                  InfoRow(
+                    icon: Icons.phone_outlined,
+                    label: 'Nomor HP',
+                    value: user.phone.isNotEmpty ? user.phone : '-',
+                  ),
+                  if (user.bio != null && user.bio!.isNotEmpty)
+                    InfoRow(
+                      icon: Icons.description_outlined,
+                      label: 'Bio',
+                      value: user.bio!,
                     ),
-                    _MenuTile(
-                      icon: Icons.build_outlined,
-                      label: 'Laporan Kerusakan',
-                      onTap: () => context.push(AppRoutes.renterTickets),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
+                ],
+              ),
+              const SizedBox(height: 14),
 
-                // ── Pengaturan ──
-                _SectionCard(
-                  title: 'Pengaturan',
-                  children: [
-                    _MenuTile(
-                      icon: Icons.edit_outlined,
-                      label: 'Edit Profil',
-                      onTap: () async {
-                        final updated = await context.push<bool>(
-                          AppRoutes.editProfileRenter,
-                        );
-                        if (updated == true) _load();
-                      },
-                    ),
-                    _MenuTile(
-                      icon: Icons.notifications_outlined,
-                      label: 'Notifikasi',
-                      onTap: () {},
-                    ),
-                    _MenuTile(
-                      icon: Icons.help_outline_rounded,
-                      label: 'Bantuan',
-                      onTap: () {},
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
+              // ── Aktivitas ─────────────────────────────────────────────
+              SectionCard(
+                title: 'Aktivitas',
+                icon: Icons.history_rounded,
+                children: [
+                  MenuTile(
+                    icon: Icons.receipt_long_outlined,
+                    label: 'Riwayat Reservasi',
+                    onTap: () => context.push(AppRoutes.renterReservations),
+                  ),
+                  MenuTile(
+                    icon: Icons.build_outlined,
+                    label: 'Laporan Kerusakan',
+                    onTap: () => context.push(AppRoutes.renterTickets),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
 
-                // ── Logout ──
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _confirmLogout(context, auth),
-                    icon: const Icon(Icons.logout_rounded),
-                    label: const Text('Keluar'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.error,
-                      side: const BorderSide(color: AppColors.error),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+              // ── Pengaturan ────────────────────────────────────────────
+              SectionCard(
+                title: 'Pengaturan',
+                icon: Icons.settings_outlined,
+                children: [
+                  MenuTile(
+                    icon: Icons.folder_shared_outlined,
+                    label: 'Upload Berkas Identitas',
+                    subtitle: user.hasVerifiedIdentity
+                        ? 'Terverifikasi'
+                        : 'Belum diverifikasi',
+                    iconColor: user.hasVerifiedIdentity
+                        ? AppColors.success
+                        : AppColors.warning,
+                    iconBg: user.hasVerifiedIdentity
+                        ? AppColors.successLight
+                        : AppColors.warningLight,
+                    onTap: () => context.push(AppRoutes.renterDocuments),
+                  ),
+                  MenuTile(
+                    icon: Icons.edit_outlined,
+                    label: 'Edit Profil',
+                    onTap: () async {
+                      final updated = await context.push<bool>(
+                        AppRoutes.editProfileRenter,
+                      );
+                      if (updated == true) _load();
+                    },
+                  ),
+                  MenuTile(
+                    icon: Icons.notifications_outlined,
+                    label: 'Notifikasi',
+                    onTap: () => context.push('/renter/notifications'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+
+              // ── Logout ────────────────────────────────────────────────
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => _confirmLogout(context, auth),
+                  icon: const Icon(Icons.logout_rounded, size: 18),
+                  label: const Text('Keluar dari Akun'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: const BorderSide(color: AppColors.error),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                 ),
-                const SizedBox(height: 32),
-              ],
-            ),
+              ),
+            ]),
           ),
         ),
       ],
@@ -264,10 +286,9 @@ class _RenterProfilePageState extends State<RenterProfilePage> {
   }
 
   void _confirmLogout(BuildContext ctx, AuthProvider auth) {
-    showDialog(
+    showDialog<void>(
       context: ctx,
       builder: (d) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Keluar'),
         content: const Text('Apakah Anda yakin ingin keluar?'),
         actions: [
@@ -275,13 +296,13 @@ class _RenterProfilePageState extends State<RenterProfilePage> {
             onPressed: () => Navigator.pop(d),
             child: const Text('Batal'),
           ),
-          ElevatedButton(
+          FilledButton(
             onPressed: () async {
               Navigator.pop(d);
               await auth.logout();
               if (ctx.mounted) ctx.go(AppRoutes.login);
             },
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             child: const Text('Keluar'),
           ),
         ],
@@ -290,191 +311,46 @@ class _RenterProfilePageState extends State<RenterProfilePage> {
   }
 }
 
-// ── Sub-widgets ───────────────────────────────────────────────────────────────
-
-class _SectionCard extends StatelessWidget {
-  final String title;
-  final List<Widget> children;
-
-  const _SectionCard({required this.title, required this.children});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(title, style: AppTextStyles.h4),
-        const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            children: children.asMap().entries.map((e) {
-              return Column(
-                children: [
-                  e.value,
-                  if (e.key < children.length - 1)
-                    const Divider(height: 1, indent: 56, endIndent: 0),
-                ],
-              );
-            }).toList(),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _InfoTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final String value;
-  final Color? valueColor;
-
-  const _InfoTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-    this.valueColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, size: 18, color: AppColors.primary),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: AppTextStyles.caption),
-                Text(
-                  value,
-                  style: AppTextStyles.labelMedium.copyWith(
-                    color: valueColor ?? AppColors.grey800,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MenuTile extends StatelessWidget {
-  final IconData icon;
-  final String label;
+// ── Verification banner ───────────────────────────────────────────────────────
+class _VerificationBanner extends StatelessWidget {
+  const _VerificationBanner({required this.onTap});
   final VoidCallback onTap;
-
-  const _MenuTile({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
 
   @override
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.warningLight,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+        ),
         child: Row(
           children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, size: 18, color: AppColors.primary),
-            ),
-            const SizedBox(width: 14),
-            Expanded(child: Text(label, style: AppTextStyles.labelMedium)),
             const Icon(
-              Icons.arrow_forward_ios_rounded,
-              size: 14,
-              color: AppColors.grey400,
+              Icons.warning_amber_rounded,
+              color: AppColors.warning,
+              size: 20,
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// Error state reuse
-class ErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback? onRetry;
-  const ErrorState({super.key, required this.message, this.onRetry});
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: AppColors.errorLight,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.error_outline_rounded,
-                size: 40,
-                color: AppColors.error,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Upload berkas identitas untuk bisa melakukan reservasi.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppColors.warning,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
-            const SizedBox(height: 16),
-            Text(
-              'Terjadi Kesalahan',
-              style: AppTextStyles.h4,
-              textAlign: TextAlign.center,
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: AppColors.warning,
+              size: 18,
             ),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: AppColors.grey500,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (onRetry != null) ...[
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('Coba Lagi'),
-              ),
-            ],
           ],
         ),
       ),

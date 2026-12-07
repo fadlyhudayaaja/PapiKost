@@ -19,6 +19,15 @@ class AdminUsersProvider extends ChangeNotifier {
   String? _error;
   String _search = '';
   String? _role;
+  String? status;
+  String? get adminId => _admin?.id;
+  void filterStatus(String? value) {
+    status = value;
+    notifyListeners();
+  }
+
+  Future<void> setActive(String uid, bool value) =>
+      _repository.setActive(uid, value);
 
   UsersLoadState get state => _state;
   String? get error => _error;
@@ -28,6 +37,7 @@ class AdminUsersProvider extends ChangeNotifier {
     _users.where(
       (user) =>
           (_role == null || user.role == _role) &&
+          (status == null || user.verificationStatus == status) &&
           [
             user.name,
             user.email,
@@ -54,6 +64,7 @@ class AdminUsersProvider extends ChangeNotifier {
     _error = null;
     _search = '';
     _role = null;
+    status = null;
   }
 
   void search(String value) {

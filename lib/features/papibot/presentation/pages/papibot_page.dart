@@ -41,10 +41,11 @@ class _PapibotPageState extends State<PapibotPage> {
 
   void _sendMessage() {
     final text = _textCtrl.text.trim();
-    if (text.isEmpty) return;
+    final bot = context.read<PapibotProvider>();
+    if (text.isEmpty || bot.isBotTyping) return;
 
     _textCtrl.clear();
-    context.read<PapibotProvider>().sendMessage(text);
+    bot.sendMessage(text);
     _scrollToBottom();
   }
 
@@ -86,24 +87,9 @@ class _PapibotPageState extends State<PapibotPage> {
                   'PapiBot',
                   style: AppTextStyles.h4.copyWith(color: AppColors.white),
                 ),
-                Row(
-                  children: [
-                    Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF69F0AE),
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Online',
-                      style: AppTextStyles.caption.copyWith(
-                        color: AppColors.white.withValues(alpha: 0.9),
-                      ),
-                    ),
-                  ],
+                Text(
+                  'Asisten pencarian kost',
+                  style: AppTextStyles.caption.copyWith(color: AppColors.white),
                 ),
               ],
             ),
@@ -165,7 +151,7 @@ class _PapibotPageState extends State<PapibotPage> {
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: suggestions.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, i) {
           return GestureDetector(
             onTap: () {
@@ -350,7 +336,7 @@ class _ChatBubble extends StatelessWidget {
                     child: ListView.separated(
                       scrollDirection: Axis.horizontal,
                       itemCount: message.kostSuggestions!.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 10),
+                      separatorBuilder: (_, _) => const SizedBox(width: 10),
                       itemBuilder: (context, i) {
                         return _KostSuggestionCard(
                           kost: message.kostSuggestions![i],

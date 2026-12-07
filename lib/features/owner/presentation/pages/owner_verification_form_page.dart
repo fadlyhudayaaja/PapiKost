@@ -4,7 +4,8 @@ import 'package:provider/provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
-import '../../../../core/widgets/verification_document_image.dart';
+import '../../../../core/widgets/photo_upload_field.dart';
+import '../../../../data/models/picked_photo.dart';
 import '../../../../data/models/verification_document.dart';
 import '../../../../core/utils/image_url.dart';
 import '../../../../data/models/owner_submission.dart';
@@ -136,7 +137,8 @@ class _SubmissionFormState extends State<_SubmissionForm> {
   late final Map<VerificationDocumentKind, TextEditingController> _urls;
   String _type = 'CAMPUR';
   bool _sending = false;
-  bool get _busy => _sending;
+  final Set<VerificationDocumentKind> _uploads = {};
+  bool get _busy => _sending || _uploads.isNotEmpty;
   String? _error;
 
   @override
@@ -217,7 +219,7 @@ class _SubmissionFormState extends State<_SubmissionForm> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_sending,
+      canPop: !_busy,
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Form(
@@ -286,7 +288,7 @@ class _SubmissionFormState extends State<_SubmissionForm> {
               ),
               const SizedBox(height: 20),
               const Text(
-                'Masukkan URL gambar, link berbagi Google Gambar, atau link file Google Drive. Gambar harus bisa diakses tanpa login di aplikasi ini. Untuk KTP dan sertifikat, gunakan tautan akses terbatas yang sesuai.',
+                'Pilih ketiga foto dari galeri atau kamera. Dokumen verifikasi diunggah dengan akses privat.',
               ),
               const SizedBox(height: 16),
               for (final kind in VerificationDocumentKind.values) ...[
@@ -313,29 +315,23 @@ class _SubmissionFormState extends State<_SubmissionForm> {
 
   Widget _documentCard(VerificationDocumentKind kind) {
     final controller = _urls[kind]!;
-    final url = ImageUrl.normalizeInput(controller.text);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AppTextField(
-              key: Key('url-${kind.name}'),
-              controller: controller,
-              label: 'URL ${kind.label}',
-              hint: 'https://contoh.com/gambar.jpg',
-              prefixIcon: Icons.link,
-              keyboardType: TextInputType.url,
-              readOnly: _busy,
-              validator: ImageUrl.validate,
-              onChanged: (_) => setState(() {}),
-            ),
-            if (ImageUrl.isValid(url)) ...[
-              const SizedBox(height: 12),
-              VerificationDocumentImage(reference: url, height: 150),
-            ],
-          ],
+        child: PhotoUploadField(
+          urlKey: Key('url-${kind.name}'),
+          controller: controller,
+          label: kind.label,
+          purpose: PhotoPurpose.verification,
+          required: true,
+          readOnly: _sending,
+          onBusyChanged: (busy) => setState(() {
+            if (busy) {
+              _uploads.add(kind);
+            } else {
+              _uploads.remove(kind);
+            }
+          }),
         ),
       ),
     );

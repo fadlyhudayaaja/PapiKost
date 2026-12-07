@@ -25,8 +25,6 @@ class _RegisterPageState extends State<RegisterPage> {
   final _passwordCtrl = TextEditingController();
   final _confirmPassCtrl = TextEditingController();
 
-  bool _obscurePassword = true;
-  bool _obscureConfirm = true;
   String _selectedRole = AppConstants.roleRenter;
 
   final List<Map<String, dynamic>> _roles = [
@@ -99,13 +97,7 @@ class _RegisterPageState extends State<RegisterPage> {
     final authProvider = context.watch<AuthProvider>();
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Buat Akun Baru'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_rounded),
-          onPressed: () => context.pop(),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Buat Akun Baru')),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -248,17 +240,7 @@ class _RegisterPageState extends State<RegisterPage> {
                   label: 'Password',
                   hint: 'Minimal 6 karakter',
                   prefixIcon: Icons.lock_outline_rounded,
-                  obscureText: _obscurePassword,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      color: AppColors.grey400,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                  ),
+                  obscureText: true,
                   validator: (val) {
                     if (val == null || val.isEmpty) {
                       return 'Password wajib diisi';
@@ -275,17 +257,7 @@ class _RegisterPageState extends State<RegisterPage> {
                   label: 'Konfirmasi Password',
                   hint: 'Ulangi password',
                   prefixIcon: Icons.lock_outline_rounded,
-                  obscureText: _obscureConfirm,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscureConfirm
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                      color: AppColors.grey400,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscureConfirm = !_obscureConfirm),
-                  ),
+                  obscureText: true,
                   validator: (val) {
                     if (val == null || val.isEmpty) {
                       return 'Konfirmasi password wajib diisi';

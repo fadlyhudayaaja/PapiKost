@@ -10,6 +10,8 @@
 analyzer:
   exclude:
     - firebase_tests/node_modules/**
+    - functions/node_modules/**
+    - backend/**
     - PapiKost/**
     - flutter_application_1/**
     - build/**

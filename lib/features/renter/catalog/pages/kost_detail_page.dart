@@ -6,9 +6,11 @@ import 'package:smooth_page_indicator/smooth_page_indicator.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/router/app_router.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
+import '../../../../core/widgets/empty_state.dart';
 import '../../../../data/models/kost_model.dart';
 import '../../../../data/repositories/kost_repository.dart';
 
@@ -129,342 +131,370 @@ class _RenterKostDetailPageState extends State<RenterKostDetailPage> {
 
   // ── Success content ────────────────────────────────────────────────────────
   Widget _buildContent(KostModel kost) {
-    return Stack(
+    final profile = context.watch<AuthProvider?>()?.currentUser;
+    final canBook = profile?.role == 'RENTER' && profile!.hasVerifiedIdentity;
+    return Column(
       children: [
-        CustomScrollView(
-          slivers: [
-            // Photo carousel
-            SliverAppBar(
-              expandedHeight: 280,
-              pinned: true,
-              backgroundColor: AppColors.primary,
-              leading: IconButton(
-                icon: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.35),
-                    shape: BoxShape.circle,
+        Expanded(
+          child: CustomScrollView(
+            slivers: [
+              // Photo carousel
+              SliverAppBar(
+                expandedHeight: 280,
+                pinned: true,
+                backgroundColor: AppColors.primary,
+                leading: IconButton(
+                  icon: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.arrow_back_ios_rounded,
+                      color: AppColors.white,
+                      size: 18,
+                    ),
                   ),
-                  child: const Icon(
-                    Icons.arrow_back_ios_rounded,
-                    color: AppColors.white,
-                    size: 18,
-                  ),
+                  onPressed: () => context.pop(),
                 ),
-                onPressed: () => context.pop(),
-              ),
-              flexibleSpace: FlexibleSpaceBar(
-                background: Stack(
-                  children: [
-                    PageView.builder(
-                      controller: _pageCtrl,
-                      itemCount: kost.imageUrls.isEmpty
-                          ? 1
-                          : kost.imageUrls.length,
-                      itemBuilder: (_, i) {
-                        if (kost.imageUrls.isEmpty) {
-                          return Container(
-                            color: AppColors.grey200,
-                            child: const Center(
-                              child: Icon(
+                flexibleSpace: FlexibleSpaceBar(
+                  background: Stack(
+                    children: [
+                      PageView.builder(
+                        controller: _pageCtrl,
+                        itemCount: kost.imageUrls.isEmpty
+                            ? 1
+                            : kost.imageUrls.length,
+                        itemBuilder: (_, i) {
+                          if (kost.imageUrls.isEmpty) {
+                            return Container(
+                              color: AppColors.grey200,
+                              child: const Center(
+                                child: Icon(
+                                  Icons.home_outlined,
+                                  size: 64,
+                                  color: AppColors.grey400,
+                                ),
+                              ),
+                            );
+                          }
+                          return UrlImage(
+                            imageUrl: kost.imageUrls[i],
+                            fit: BoxFit.cover,
+                            placeholder: (_, _) =>
+                                const ShimmerBox(height: 280),
+                            errorWidget: (_, _, _) => Container(
+                              color: AppColors.grey200,
+                              child: const Icon(
                                 Icons.home_outlined,
                                 size: 64,
                                 color: AppColors.grey400,
                               ),
                             ),
                           );
-                        }
-                        return UrlImage(
-                          imageUrl: kost.imageUrls[i],
-                          fit: BoxFit.cover,
-                          placeholder: (_, __) => const ShimmerBox(height: 280),
-                          errorWidget: (_, __, ___) => Container(
-                            color: AppColors.grey200,
-                            child: const Icon(
-                              Icons.home_outlined,
-                              size: 64,
-                              color: AppColors.grey400,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                    if (kost.imageUrls.length > 1)
-                      Positioned(
-                        bottom: 14,
-                        left: 0,
-                        right: 0,
-                        child: Center(
-                          child: SmoothPageIndicator(
-                            controller: _pageCtrl,
-                            count: kost.imageUrls.length,
-                            effect: const WormEffect(
-                              dotColor: Colors.white54,
-                              activeDotColor: Colors.white,
-                              dotHeight: 8,
-                              dotWidth: 8,
+                        },
+                      ),
+                      if (kost.imageUrls.length > 1)
+                        Positioned(
+                          bottom: 14,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: SmoothPageIndicator(
+                              controller: _pageCtrl,
+                              count: kost.imageUrls.length,
+                              effect: const WormEffect(
+                                dotColor: Colors.white54,
+                                activeDotColor: Colors.white,
+                                dotHeight: 8,
+                                dotWidth: 8,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
 
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Type + split bill badges
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        _TypeBadge(type: kost.type),
-                        if (kost.isSplitBillAvailable)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.secondary,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.people_rounded,
-                                  color: AppColors.white,
-                                  size: 14,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Bisa Patungan',
-                                  style: AppTextStyles.labelSmall.copyWith(
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Type + split bill badges
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          _TypeBadge(type: kost.type),
+                          if (kost.isSplitBillAvailable)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.secondary,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.people_rounded,
                                     color: AppColors.white,
+                                    size: 14,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Bisa Patungan',
+                                    style: AppTextStyles.labelSmall.copyWith(
+                                      color: AppColors.white,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
 
-                    // Nama
-                    Text(kost.name, style: AppTextStyles.h2),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        const Icon(
-                          Icons.location_on_outlined,
-                          size: 15,
-                          color: AppColors.grey500,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            kost.address,
-                            style: AppTextStyles.bodySmall,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    if (kost.rating != null)
+                      // Nama
+                      Text(kost.name, style: AppTextStyles.h2),
+                      const SizedBox(height: 6),
                       Row(
                         children: [
-                          ...List.generate(
-                            5,
-                            (i) => Icon(
-                              i < kost.rating!.floor()
-                                  ? Icons.star_rounded
-                                  : Icons.star_outline_rounded,
-                              color: const Color(0xFFFFB300),
-                              size: 18,
-                            ),
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 15,
+                            color: AppColors.grey500,
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '${kost.rating} (${kost.reviewCount} ulasan)',
-                            style: AppTextStyles.labelMedium,
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              kost.address,
+                              style: AppTextStyles.bodySmall,
+                            ),
                           ),
                         ],
                       ),
-
-                    const SizedBox(height: 16),
-
-                    // Harga card
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.15),
+                      const SizedBox(height: 6),
+                      if (kost.rating != null)
+                        Row(
+                          children: [
+                            ...List.generate(
+                              5,
+                              (i) => Icon(
+                                i < kost.rating!.floor()
+                                    ? Icons.star_rounded
+                                    : Icons.star_outline_rounded,
+                                color: AppColors.star,
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '${kost.rating} (${kost.reviewCount} ulasan)',
+                              style: AppTextStyles.labelMedium,
+                            ),
+                          ],
                         ),
+
+                      const SizedBox(height: 16),
+
+                      Text(
+                        'Kapasitas per kamar: ${kost.maxOccupants} orang',
+                        style: AppTextStyles.bodySmall,
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(height: 8),
+                      // Harga card
+                      Container(
+                        padding: const EdgeInsets.all(16),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: AppColors.primary.withValues(alpha: 0.15),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Harga Sewa',
+                                    style: AppTextStyles.bodySmall,
+                                  ),
+                                  Text(
+                                    _fmt.format(kost.pricePerMonth),
+                                    style: AppTextStyles.priceLarge,
+                                  ),
+                                  Text('/bulan', style: AppTextStyles.caption),
+                                ],
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  'Harga Sewa',
+                                  'Tersedia',
                                   style: AppTextStyles.bodySmall,
                                 ),
                                 Text(
-                                  _fmt.format(kost.pricePerMonth),
-                                  style: AppTextStyles.priceLarge,
+                                  '${kost.availableRooms}/${kost.totalRooms}',
+                                  style: AppTextStyles.h3.copyWith(
+                                    color: AppColors.success,
+                                  ),
                                 ),
-                                Text('/bulan', style: AppTextStyles.caption),
+                                Text('kamar', style: AppTextStyles.caption),
                               ],
                             ),
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text('Tersedia', style: AppTextStyles.bodySmall),
-                              Text(
-                                '${kost.availableRooms}/${kost.totalRooms}',
-                                style: AppTextStyles.h3.copyWith(
-                                  color: AppColors.success,
-                                ),
-                              ),
-                              Text('kamar', style: AppTextStyles.caption),
-                            ],
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Deskripsi
-                    if (kost.description != null) ...[
-                      Text('Deskripsi', style: AppTextStyles.h4),
-                      const SizedBox(height: 8),
-                      Text(kost.description!, style: AppTextStyles.bodyMedium),
                       const SizedBox(height: 20),
+
+                      // Deskripsi
+                      if (kost.description != null) ...[
+                        Text('Deskripsi', style: AppTextStyles.h4),
+                        const SizedBox(height: 8),
+                        Text(
+                          kost.description!,
+                          style: AppTextStyles.bodyMedium,
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+
+                      // Fasilitas
+                      if (kost.facilityPhotoUrl case final url?)
+                        UrlImage(imageUrl: url, height: 160, width: double.infinity),
+                      Text('Fasilitas', style: AppTextStyles.h4),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: kost.facilities
+                            .map((f) => _FacilityChip(label: f))
+                            .toList(),
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Pemilik
+                      Text('Pemilik Kost', style: AppTextStyles.h4),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.grey200),
+                        ),
+                        child: Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 22,
+                              backgroundColor: AppColors.primary.withValues(
+                                alpha: 0.1,
+                              ),
+                              child: const Icon(
+                                Icons.person_rounded,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  kost.ownerName,
+                                  style: AppTextStyles.labelLarge,
+                                ),
+                                Text(
+                                  'Pemilik Kost',
+                                  style: AppTextStyles.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                     ],
-
-                    // Fasilitas
-                    Text('Fasilitas', style: AppTextStyles.h4),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: kost.facilities
-                          .map((f) => _FacilityChip(label: f))
-                          .toList(),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Pemilik
-                    Text('Pemilik Kost', style: AppTextStyles.h4),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.grey200),
-                      ),
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 22,
-                            backgroundColor: AppColors.primary.withValues(
-                              alpha: 0.1,
-                            ),
-                            child: const Icon(
-                              Icons.person_rounded,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                kost.ownerName,
-                                style: AppTextStyles.labelLarge,
-                              ),
-                              Text(
-                                'Pemilik Kost',
-                                style: AppTextStyles.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (!canBook)
+          Material(
+            color: Theme.of(context).colorScheme.secondaryContainer,
+            child: ListTile(
+              leading: const Icon(Icons.verified_user_outlined),
+              title: const Text(
+                'Berkas Anda perlu diverifikasi admin sebelum memesan kamar.',
+              ),
+              subtitle: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: () => context.push(AppRoutes.renterDocuments),
+                  child: const Text('Upload Berkas'),
                 ),
               ),
             ),
-          ],
-        ),
-
-        // Bottom action bar
-        Positioned(
-          bottom: 0,
-          left: 0,
-          right: 0,
-          child: Container(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              14,
-              20,
-              MediaQuery.of(context).padding.bottom + 14,
-            ),
-            decoration: BoxDecoration(
-              color: AppColors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.08),
-                  blurRadius: 12,
-                  offset: const Offset(0, -4),
+          ),
+        Container(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            14,
+            20,
+            MediaQuery.of(context).padding.bottom + 14,
+          ),
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 12,
+                offset: const Offset(0, -4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  text: 'Pesan Kamar',
+                  icon: Icons.person_rounded,
+                  isOutlined: true,
+                  onPressed: canBook && kost.availableRooms > 0
+                      ? () => context.push(
+                          AppRoutes.reservationForm,
+                          extra: {'kost': kost, 'isSplit': false},
+                        )
+                      : null,
                 ),
-              ],
-            ),
-            child: Row(
-              children: [
+              ),
+              if (kost.isSplitBillAvailable && kost.maxOccupants >= 2) ...[
+                const SizedBox(width: 12),
                 Expanded(
                   child: AppButton(
-                    text: 'Sewa Solo',
-                    icon: Icons.person_rounded,
-                    isOutlined: true,
-                    onPressed: kost.availableRooms > 0
+                    text: 'Patungan',
+                    icon: Icons.people_rounded,
+                    backgroundColor: AppColors.secondary,
+                    onPressed: canBook && kost.availableRooms > 0
                         ? () => context.push(
                             AppRoutes.reservationForm,
-                            extra: {'kost': kost, 'isSplit': false},
+                            extra: {'kost': kost, 'isSplit': true},
                           )
                         : null,
                   ),
                 ),
-                if (kost.isSplitBillAvailable) ...[
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: AppButton(
-                      text: 'Patungan',
-                      icon: Icons.people_rounded,
-                      backgroundColor: AppColors.secondary,
-                      onPressed: kost.availableRooms > 0
-                          ? () => context.push(
-                              AppRoutes.reservationForm,
-                              extra: {'kost': kost, 'isSplit': true},
-                            )
-                          : null,
-                    ),
-                  ),
-                ],
               ],
-            ),
+            ],
           ),
         ),
       ],
@@ -477,10 +507,10 @@ class _TypeBadge extends StatelessWidget {
   const _TypeBadge({required this.type});
   @override
   Widget build(BuildContext context) {
-    final color = switch (type) {
-      'PUTRA' => const Color(0xFF1565C0),
-      'PUTRI' => const Color(0xFFAD1457),
-      _ => const Color(0xFF2E7D32),
+    final color = switch (type.toUpperCase()) {
+      'PUTRA' => AppColors.kostTypePutra,
+      'PUTRI' => AppColors.kostTypePutri,
+      _ => AppColors.kostTypeCampur,
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -554,61 +584,6 @@ class ShimmerBox extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.grey200,
         borderRadius: BorderRadius.circular(borderRadius),
-      ),
-    );
-  }
-}
-
-// Error state local
-class ErrorState extends StatelessWidget {
-  final String message;
-  final VoidCallback? onRetry;
-  const ErrorState({super.key, required this.message, this.onRetry});
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                color: AppColors.errorLight,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.error_outline_rounded,
-                size: 40,
-                color: AppColors.error,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Terjadi Kesalahan',
-              style: AppTextStyles.h4,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              message,
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: AppColors.grey500,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (onRetry != null) ...[
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh_rounded),
-                label: const Text('Coba Lagi'),
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

@@ -4,6 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/firestore_service.dart';
+import '../../core/services/firestore_read.dart';
 import '../models/user_model.dart';
 
 class AuthFailure implements Exception {
@@ -15,14 +18,11 @@ class AuthFailure implements Exception {
 
 class AuthRepository {
   AuthRepository({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _authOverride = auth,
-      _firestoreOverride = firestore;
+    : _auth = AuthService(auth),
+      _store = FirestoreService(firestore);
   static final instance = AuthRepository();
-  final FirebaseAuth? _authOverride;
-  final FirebaseFirestore? _firestoreOverride;
-  FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
-  FirebaseFirestore get _firestore =>
-      _firestoreOverride ?? FirebaseFirestore.instance;
+  final AuthService _auth;
+  final FirestoreService _store;
   static const _timeout = Duration(seconds: 20);
 
   Future<UserModel> login({
@@ -70,7 +70,7 @@ class AuthRepository {
     }
     try {
       final user = credential.user!;
-      final document = _firestore.collection('users').doc(user.uid);
+      final document = _store.profile(user.uid);
       final existing = await document
           .get(const GetOptions(source: Source.server))
           .timeout(_timeout);
@@ -79,6 +79,20 @@ class AuthRepository {
       }
       await document
           .set({
+            'schemaVersion': 2,
+            'uid': user.uid,
+            'nama': name.trim(),
+            'noHp': phone.trim(),
+            'isActive': true,
+            'verificationStatus': 'BELUM_UPLOAD',
+            'rejectionReason': null,
+            'pekerjaan': '',
+            'kotaAsal': '',
+            'dokumen': {
+              'ktpUrl': null,
+              'kkUrl': null,
+              'dokumenPendukungUrl': null,
+            },
             'name': name.trim(),
             'email': user.email!,
             'phone': phone.trim(),
@@ -104,16 +118,66 @@ class AuthRepository {
 
   Future<UserModel?> getCurrentUser() async {
     final user = await _auth.authStateChanges().first.timeout(_timeout);
-    return user == null ? null : _readProfile(user.uid);
+    if (user == null) return null;
+    final doc = await readWithOfflineCache(_store.profile(user.uid).get);
+    if (_auth.currentUser?.uid != user.uid) return null;
+    if (doc.metadata.isFromCache &&
+        (doc.metadata.hasPendingWrites ||
+            doc.data()?['role'] != AppConstants.roleRenter)) {
+      throw const AuthFailure(
+        'Hubungkan ke internet untuk memeriksa profil akun.',
+      );
+    }
+    return _decodeProfile(user.uid, doc.data());
   }
 
   Future<UserModel> _readProfile(String uid) async {
-    final document = await _firestore
-        .collection('users')
-        .doc(uid)
+    final document = await _store
+        .profile(uid)
         .get(const GetOptions(source: Source.server))
         .timeout(_timeout);
-    final data = document.data();
+    return _decodeProfile(uid, document.data());
+  }
+
+  Stream<UserModel> watchProfile(String uid) {
+    late StreamController<UserModel> controller;
+    StreamSubscription<User?>? session;
+    StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? profile;
+    controller = StreamController<UserModel>(
+      onListen: () {
+        session = _auth.authStateChanges().listen((user) {
+          if (user?.uid != uid) {
+            controller.addError(
+              const AuthFailure('Sesi berubah. Silakan masuk kembali.'),
+            );
+            return;
+          }
+          profile ??= _store
+              .profile(uid)
+              .snapshots(includeMetadataChanges: true)
+              .where(
+                (doc) =>
+                    !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites,
+              )
+              .listen((doc) {
+                if (_auth.currentUser?.uid != uid) return;
+                try {
+                  controller.add(_decodeProfile(uid, doc.data()));
+                } catch (error, stack) {
+                  controller.addError(error, stack);
+                }
+              }, onError: controller.addError);
+        }, onError: controller.addError);
+      },
+      onCancel: () async {
+        await session?.cancel();
+        await profile?.cancel();
+      },
+    );
+    return controller.stream;
+  }
+
+  UserModel _decodeProfile(String uid, Map<String, dynamic>? data) {
     if (data == null) {
       throw const AuthFailure(
         'Profil akun belum lengkap. Ulangi pendaftaran dengan email dan password yang sama.',
@@ -126,29 +190,74 @@ class AuthRepository {
     ].contains(data['role'])) {
       throw const AuthFailure('Peran akun tidak valid. Hubungi pengelola.');
     }
-    if (data['name'] is! String || data['email'] is! String) {
+    // Admin accounts are created manually in Firebase Console and may omit
+    // the 'name'/'nama' field.  Fall back to email prefix so the app still
+    // loads rather than throwing a hard error.
+    if (data['role'] == AppConstants.roleAdmin) {
+      data = {
+        'isActive': true,
+        'name': (data['email'] as String? ?? uid).split('@').first,
+        ...data,
+      };
+    }
+    if ((data['name'] ?? data['nama']) is! String || data['email'] is! String) {
       throw const AuthFailure(
         'Profil akun belum lengkap. Lengkapi nama dan email di Firestore.',
       );
     }
-    return UserModel.fromFirestore(uid, data);
+    final profile = UserModel.fromFirestore(uid, data);
+    if (!profile.isActive) {
+      throw const AuthFailure('Akun dinonaktifkan. Hubungi pengelola.');
+    }
+    return profile;
+  }
+
+  Future<void> submitIdentity(
+    String uid,
+    Map<String, String?> documents,
+  ) async {
+    final ref = _store.profile(uid);
+    await ref.firestore.runTransaction((transaction) async {
+      if (_auth.currentUser?.uid != uid) {
+        throw const AuthFailure('Sesi berubah. Silakan masuk kembali.');
+      }
+      final data = (await transaction.get(ref)).data();
+      final user = _decodeProfile(uid, data);
+      if (!['OWNER', 'RENTER'].contains(user.role) ||
+          !['BELUM_UPLOAD', 'DITOLAK'].contains(user.verificationStatus)) {
+        throw const AuthFailure(
+          'Status pengajuan sudah berubah. Periksa status terbaru.',
+        );
+      }
+      if (_auth.currentUser?.uid != uid) {
+        throw const AuthFailure('Sesi berubah. Silakan masuk kembali.');
+      }
+      transaction.update(ref, {
+        'dokumen': documents,
+        'verificationStatus': 'MENUNGGU_VERIFIKASI',
+        'rejectionReason': null,
+      });
+    });
   }
 
   Future<UserModel> updateProfile({
     required String name,
     required String phone,
     String? bio,
+    String? avatarUrl,
   }) async {
     _validateProfile(name: name, phone: phone, bio: bio);
     final user = _auth.currentUser;
     if (user == null) throw const AuthFailure('Silakan login kembali.');
-    await _firestore
-        .collection('users')
-        .doc(user.uid)
+    await _store
+        .profile(user.uid)
         .update({
           'name': name.trim(),
           'phone': phone.trim(),
+          'nama': name.trim(),
+          'noHp': phone.trim(),
           'bio': bio?.trim(),
+            if (avatarUrl != null) 'avatarUrl': avatarUrl.isEmpty ? null : avatarUrl,
         })
         .timeout(_timeout);
     return _readProfile(user.uid);
@@ -173,6 +282,14 @@ class AuthRepository {
   Future<void> logout() => _auth.signOut();
 
   static String errorMessage(Object error) {
+    // ignore: avoid_print
+    print('[AuthRepository] error type: ${error.runtimeType} | $error');
+    if (error is FirebaseException) {
+      // ignore: avoid_print
+      print(
+        '[AuthRepository] FirebaseException code: ${error.code} | plugin: ${error.plugin}',
+      );
+    }
     if (error is AuthFailure) return error.message;
     if (error is TimeoutException) {
       return 'Koneksi terlalu lama. Periksa internet lalu coba lagi.';
@@ -193,7 +310,7 @@ class AuthRepository {
         'operation-not-allowed' =>
           'Login email belum diaktifkan oleh pengelola.',
         'permission-denied' =>
-          'Akses profil ditolak. Pastikan aturan Firestore terbaru sudah dipublikasikan pada proyek aplikasi.',
+          'Akses ditolak. Pastikan dokumen akun di Firestore sudah lengkap dan aturan Firestore sudah dipublikasikan.',
         'unauthenticated' => 'Sesi berakhir. Silakan masuk kembali.',
         'no-app' =>
           'Koneksi Firebase belum disiapkan untuk perangkat ini. Gunakan aplikasi Android yang sudah dikonfigurasi.',

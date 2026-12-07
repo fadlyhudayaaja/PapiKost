@@ -55,3 +55,19 @@ ui-debug.log
 /PapiKost/
 /flutter_application_1/
 /flutter_application_1.zip
+
+# Local Cloudinary configuration and secrets
+/backend/cloudinary/.env
+/cloudinary.local.json
+/assets/config/cloudinary.local.json
+
+node_modules/
+.secret*
+.env*
+*-debug.log*
+
+/android/key.properties
+*.jks
+*.keystore
+/rollback/
+hs_err_pid*.log

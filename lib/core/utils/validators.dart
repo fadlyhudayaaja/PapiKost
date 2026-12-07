@@ -16,8 +16,9 @@ class Validators {
   }
 
   static String? confirmPassword(String? value, String original) {
-    if (value == null || value.isEmpty)
+    if (value == null || value.isEmpty) {
       return 'Konfirmasi password wajib diisi';
+    }
     if (value != original) return 'Password tidak cocok';
     return null;
   }

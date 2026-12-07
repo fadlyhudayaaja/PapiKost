@@ -6,11 +6,14 @@ import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/router/app_router.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
 import '../../../../core/widgets/empty_state.dart';
 import '../../../../core/widgets/shimmer_loading.dart';
+import '../../../../core/widgets/photo_upload_field.dart';
+import '../../../../data/models/picked_photo.dart';
 import '../../../../data/repositories/auth_repository.dart';
 import '../../../../core/utils/image_url.dart';
 import '../providers/owner_provider.dart';
@@ -18,6 +21,35 @@ import '../providers/owner_provider.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 // Halaman Daftar Kamar (READ + DELETE)
 // ═══════════════════════════════════════════════════════════════════════════
+class _LockedRoomManagement extends StatelessWidget {
+  const _LockedRoomManagement();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Manajemen Kamar')),
+    body: Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.lock_outline, size: 40),
+            const SizedBox(height: 12),
+            const Text(
+              'Lengkapi berkas pemilik dan tunggu verifikasi admin untuk mengelola kamar.',
+              textAlign: TextAlign.center,
+            ),
+            TextButton(
+              onPressed: () => context.push(AppRoutes.ownerDocuments),
+              child: const Text('Upload Berkas'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class KostManagementPage extends StatefulWidget {
   const KostManagementPage({super.key});
 
@@ -37,6 +69,7 @@ class _KostManagementPageState extends State<KostManagementPage> {
   @override
   Widget build(BuildContext context) {
     final prov = context.watch<OwnerProvider>();
+    if (!prov.canManageRooms) return const _LockedRoomManagement();
 
     return Scaffold(
       backgroundColor: AppColors.scaffold,
@@ -74,7 +107,7 @@ class _KostManagementPageState extends State<KostManagementPage> {
       return ListView.builder(
         padding: const EdgeInsets.all(16),
         itemCount: 3,
-        itemBuilder: (_, __) => const Padding(
+        itemBuilder: (_, _) => const Padding(
           padding: EdgeInsets.only(bottom: 12),
           child: ListItemShimmer(),
         ),
@@ -353,8 +386,8 @@ class _KostCard extends StatelessWidget {
         height: 140,
         width: double.infinity,
         fit: BoxFit.cover,
-        placeholder: (_, __) => const ShimmerBox(height: 140),
-        errorWidget: (_, __, ___) => Container(
+        placeholder: (_, _) => const ShimmerBox(height: 140),
+        errorWidget: (_, _, _) => Container(
           height: 140,
           color: AppColors.grey100,
           child: const Center(
@@ -420,11 +453,15 @@ class _KostFormPageState extends State<KostFormPage> {
 
   String _selectedType = 'CAMPUR';
   bool _isSplitBill = false;
+  int _capacity = 4;
   final List<String> _selectedFacilities = [];
   late final TextEditingController _photoCtrl;
   bool _saving = false;
+  late final TextEditingController _facilityPhoto;
+  bool _uploadingFacility = false;
+  bool _uploadingPhoto = false;
   String? _photoError;
-  bool get _busy => _saving;
+  bool get _busy => _saving || _uploadingPhoto || _uploadingFacility;
 
   bool get _isEdit => widget.existingKost != null;
 
@@ -459,11 +496,13 @@ class _KostFormPageState extends State<KostFormPage> {
       text: k != null ? k.totalRooms.toString() : '',
     );
     _descCtrl = TextEditingController(text: k?.description ?? '');
+    _facilityPhoto = TextEditingController(text: k?.facilityPhotoUrl);
     _photoCtrl = TextEditingController(text: k?.photoUrl ?? '');
 
     if (k != null) {
       _selectedType = k.type;
       _isSplitBill = k.isSplitBillAvailable;
+      _capacity = k.maxOccupants.clamp(2, 4);
       _selectedFacilities.addAll(k.facilities);
     }
   }
@@ -476,13 +515,17 @@ class _KostFormPageState extends State<KostFormPage> {
     _priceCtrl.dispose();
     _totalRoomsCtrl.dispose();
     _descCtrl.dispose();
+    _facilityPhoto.dispose();
     _photoCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
     final prov = context.read<OwnerProvider>();
-    if (_busy || prov.isSubmitting || !_formKey.currentState!.validate()) {
+    if (!prov.canManageRooms ||
+        _busy ||
+        prov.isSubmitting ||
+        !_formKey.currentState!.validate()) {
       return;
     }
     if (_selectedFacilities.isEmpty) {
@@ -515,11 +558,17 @@ class _KostFormPageState extends State<KostFormPage> {
           pricePerMonth: price,
           type: _selectedType,
           totalRooms: rooms,
+          capacity: _isSplitBill ? _capacity : 1,
           isSplitBillAvailable: _isSplitBill,
           facilities: List.from(_selectedFacilities),
           description: _descCtrl.text.trim().isEmpty
               ? null
               : _descCtrl.text.trim(),
+          facilityPhotoUrl:
+              _facilityPhoto.text.isEmpty &&
+                  widget.existingKost?.facilityPhotoUrl == null
+              ? null
+              : _facilityPhoto.text,
           photoUrl: ImageUrl.normalizeInput(_photoCtrl.text).isEmpty
               ? null
               : ImageUrl.normalizeInput(_photoCtrl.text),
@@ -532,11 +581,17 @@ class _KostFormPageState extends State<KostFormPage> {
           pricePerMonth: price,
           type: _selectedType,
           totalRooms: rooms,
+          capacity: _isSplitBill ? _capacity : 1,
           isSplitBillAvailable: _isSplitBill,
           facilities: List.from(_selectedFacilities),
           description: _descCtrl.text.trim().isEmpty
               ? null
               : _descCtrl.text.trim(),
+          facilityPhotoUrl:
+              _facilityPhoto.text.isEmpty &&
+                  widget.existingKost?.facilityPhotoUrl == null
+              ? null
+              : _facilityPhoto.text,
           photoUrl: ImageUrl.normalizeInput(_photoCtrl.text).isEmpty
               ? null
               : ImageUrl.normalizeInput(_photoCtrl.text),
@@ -579,23 +634,24 @@ class _KostFormPageState extends State<KostFormPage> {
   @override
   Widget build(BuildContext context) {
     final prov = context.watch<OwnerProvider>();
+    if (!prov.canManageRooms) return const _LockedRoomManagement();
 
     return PopScope(
-      canPop: !_saving && !prov.isSubmitting,
+      canPop: !_busy && !prov.isSubmitting,
       child: Scaffold(
         backgroundColor: AppColors.scaffold,
         appBar: AppBar(
           title: Text(_isEdit ? 'Edit Kamar' : 'Tambah Kamar'),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back_ios_rounded),
-            onPressed: _saving || prov.isSubmitting
+            onPressed: _busy || prov.isSubmitting
                 ? null
                 : () => Navigator.pop(context),
           ),
         ),
         body: SafeArea(
           child: AbsorbPointer(
-            absorbing: _busy || prov.isSubmitting,
+            absorbing: _saving || prov.isSubmitting,
             child: Form(
               key: _formKey,
               child: SingleChildScrollView(
@@ -604,32 +660,16 @@ class _KostFormPageState extends State<KostFormPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // ══ FOTO KAMAR ══════════════════════════════════════════════
-                    Text('Foto Kamar', style: AppTextStyles.h4),
-                    const SizedBox(height: 8),
-                    AppTextField(
-                      key: const Key('kost-photo-url'),
+                    PhotoUploadField(
+                      urlKey: const Key('kost-photo-url'),
                       controller: _photoCtrl,
-                      label: 'URL Foto Kamar (Opsional)',
-                      hint: 'https://contoh.com/foto-kamar.jpg',
-                      prefixIcon: Icons.link,
-                      keyboardType: TextInputType.url,
-                      validator: (value) =>
-                          ImageUrl.validate(value, required: false),
-                      onChanged: (_) => setState(() {}),
+                      label: 'Foto Kamar',
+                      purpose: PhotoPurpose.kost,
+                      readOnly: _saving || prov.isSubmitting,
+                      onBusyChanged: (busy) => setState(() {
+                        _uploadingPhoto = busy;
+                      }),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Tempel URL gambar, link berbagi Google Gambar (share.google), atau link file Google Drive. Pastikan foto bisa dibuka tanpa login.',
-                      style: AppTextStyles.caption,
-                    ),
-                    if (_photoCtrl.text.trim().isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 160,
-                        child: _buildPhotoPreview(),
-                      ),
-                    ],
                     const SizedBox(height: 20),
 
                     AppTextField(
@@ -807,7 +847,34 @@ class _KostFormPageState extends State<KostFormPage> {
                     ),
                     const SizedBox(height: 20),
 
+                    if (_isSplitBill)
+                      DropdownButtonFormField<int>(
+                        initialValue: _capacity,
+                        decoration: const InputDecoration(
+                          labelText: 'Kapasitas penghuni per unit',
+                        ),
+                        items: [2, 3, 4]
+                            .map(
+                              (n) => DropdownMenuItem(
+                                value: n,
+                                child: Text('$n orang'),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (n) {
+                          if (n != null) setState(() => _capacity = n);
+                        },
+                      ),
                     // ══ FASILITAS ════════════════════════════════════════════
+                    PhotoUploadField(
+                      controller: _facilityPhoto,
+                      label: 'Foto fasilitas',
+                      purpose: PhotoPurpose.facility,
+                      urlKey: const Key('facility-photo'),
+                      readOnly: _saving || prov.isSubmitting,
+                      onBusyChanged: (v) =>
+                          setState(() => _uploadingFacility = v),
+                    ),
                     Text('Fasilitas *', style: AppTextStyles.h4),
                     const SizedBox(height: 4),
                     Text(
@@ -879,14 +946,4 @@ class _KostFormPageState extends State<KostFormPage> {
       ),
     );
   }
-
-  Widget _buildPhotoPreview() => ClipRRect(
-    borderRadius: BorderRadius.circular(12),
-    child: UrlImage(
-      imageUrl: _photoCtrl.text,
-      width: double.infinity,
-      height: 160,
-      fit: BoxFit.cover,
-    ),
-  );
 }

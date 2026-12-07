@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test kost.rules.test.mjs",
+    "test": "node --test --test-concurrency=1 kost.rules.test.mjs admin-workflows.test.mjs bookings.test.mjs",
     "test:all": "npm test",
-    "test:emulator": "firebase emulators:exec --only firestore --project demo-papikost --config ../firebase.json \"npm test\""
+    "test:emulator": "firebase emulators:exec --only firestore --project demo-papikost --config ../firebase.test.json \"npm test\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

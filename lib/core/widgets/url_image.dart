@@ -1,5 +1,9 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../data/repositories/cloudinary_repository.dart';
+import 'private_photo_image.dart';
 
 import '../utils/image_url.dart';
 import '../network/image_url_resolver.dart';
@@ -9,6 +13,8 @@ class UrlImage extends StatefulWidget {
   const UrlImage({
     super.key,
     required this.imageUrl,
+    this.photoRepository,
+    this.requirePrivate = false,
     this.width,
     this.height,
     this.fit = BoxFit.cover,
@@ -18,6 +24,8 @@ class UrlImage extends StatefulWidget {
   });
 
   final String imageUrl;
+  final bool requirePrivate;
+  final CloudinaryRepository? photoRepository;
   final double? width, height;
   final BoxFit fit;
   final Widget Function(BuildContext, String)? placeholder;
@@ -44,13 +52,18 @@ class _UrlImageState extends State<UrlImage> {
   void didUpdateWidget(UrlImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.imageUrl != widget.imageUrl ||
-        oldWidget.resolver != widget.resolver) {
+        oldWidget.resolver != widget.resolver ||
+        oldWidget.requirePrivate != widget.requirePrivate) {
       _startResolution();
     }
   }
 
   void _startResolution() {
     _lastCandidates = const [];
+    if (widget.requirePrivate) {
+      _resolution = Future.value(const []);
+      return;
+    }
     _resolution = _resolve(
       widget.imageUrl,
       ++_revision,
@@ -90,99 +103,128 @@ class _UrlImageState extends State<UrlImage> {
   }
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<String>>(
-    future: _resolution,
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return SizedBox(
+  Widget build(BuildContext context) {
+    final photos =
+        widget.photoRepository ??
+        context.read<CloudinaryRepository?>() ??
+        CloudinaryRepository.instance;
+    if (photos.isPrivatePhoto(widget.imageUrl)) {
+      return PrivatePhotoImage(
+        url: widget.imageUrl,
+        repository: photos,
+        width: widget.width,
+        height: widget.height,
+        fit: widget.fit,
+      );
+    }
+    if (widget.requirePrivate) {
+      return SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: const Center(
+          child: Icon(
+            Icons.lock_outline,
+            semanticLabel: 'Referensi privat diperlukan',
+          ),
+        ),
+      );
+    }
+    return FutureBuilder<List<String>>(
+      future: _resolution,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return SizedBox(
+            width: widget.width,
+            height: widget.height,
+            child:
+                widget.placeholder?.call(context, widget.imageUrl) ??
+                const Center(
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+          );
+        }
+        final urls = snapshot.data ?? const <String>[];
+        _lastCandidates = urls;
+        Widget failure(BuildContext context, String url, Object error) {
+          if (widget.errorWidget != null) {
+            return widget.errorWidget!(context, url, error);
+          }
+          final message = error is ImageLinkFailure
+              ? error.message
+              : urls.isEmpty
+              ? 'URL gambar tidak valid. Tempel link HTTPS lengkap.'
+              : ImageUrl.isDrive(widget.imageUrl)
+              ? 'Gambar Google Drive belum bisa dibuka. Periksa izin akses file, koneksi, dan pastikan berkas berupa gambar.'
+              : 'Gagal memuat gambar. Periksa koneksi dan pastikan link langsung membuka gambar.';
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxHeight < 130 || constraints.maxWidth < 150) {
+                return Center(
+                  child: IconButton(
+                    tooltip: message,
+                    onPressed: ImageUrl.isValid(widget.imageUrl)
+                        ? _reload
+                        : null,
+                    icon: const Icon(Icons.broken_image_outlined),
+                  ),
+                );
+              }
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(message, textAlign: TextAlign.center),
+                      if (ImageUrl.isValid(widget.imageUrl))
+                        TextButton(
+                          onPressed: _reload,
+                          child: const Text('Muat Ulang'),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        }
+
+        Widget attempt(int index) => CachedNetworkImage(
+          key: ValueKey('${widget.imageUrl}:$_retry:$index'),
+          imageUrl: urls[index],
           width: widget.width,
           height: widget.height,
-          child:
-              widget.placeholder?.call(context, widget.imageUrl) ??
-              const Center(
+          fit: widget.fit,
+          placeholder:
+              widget.placeholder ??
+              (_, _) => const Center(
                 child: SizedBox(
                   width: 24,
                   height: 24,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
               ),
+          errorWidget: (context, url, error) => index + 1 < urls.length
+              ? attempt(index + 1)
+              : failure(context, url, error),
         );
-      }
-      final urls = snapshot.data ?? const <String>[];
-      _lastCandidates = urls;
-      Widget failure(BuildContext context, String url, Object error) {
-        if (widget.errorWidget != null) {
-          return widget.errorWidget!(context, url, error);
-        }
-        final message = error is ImageLinkFailure
-            ? error.message
-            : urls.isEmpty
-            ? 'URL gambar tidak valid. Tempel link HTTPS lengkap.'
-            : ImageUrl.isDrive(widget.imageUrl)
-            ? 'Gambar Google Drive belum bisa dibuka. Periksa izin akses file, koneksi, dan pastikan berkas berupa gambar.'
-            : 'Gagal memuat gambar. Periksa koneksi dan pastikan link langsung membuka gambar.';
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            if (constraints.maxHeight < 130 || constraints.maxWidth < 150) {
-              return Center(
-                child: IconButton(
-                  tooltip: message,
-                  onPressed: ImageUrl.isValid(widget.imageUrl) ? _reload : null,
-                  icon: const Icon(Icons.broken_image_outlined),
-                ),
-              );
-            }
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(message, textAlign: TextAlign.center),
-                    if (ImageUrl.isValid(widget.imageUrl))
-                      TextButton(
-                        onPressed: _reload,
-                        child: const Text('Muat Ulang'),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
+
+        return SizedBox(
+          width: widget.width,
+          height: widget.height,
+          child: urls.isEmpty
+              ? failure(
+                  context,
+                  widget.imageUrl,
+                  snapshot.error ?? StateError('Invalid image URL'),
+                )
+              : attempt(0),
         );
-      }
-
-      Widget attempt(int index) => CachedNetworkImage(
-        key: ValueKey('${widget.imageUrl}:$_retry:$index'),
-        imageUrl: urls[index],
-        width: widget.width,
-        height: widget.height,
-        fit: widget.fit,
-        placeholder:
-            widget.placeholder ??
-            (_, _) => const Center(
-              child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            ),
-        errorWidget: (context, url, error) => index + 1 < urls.length
-            ? attempt(index + 1)
-            : failure(context, url, error),
-      );
-
-      return SizedBox(
-        width: widget.width,
-        height: widget.height,
-        child: urls.isEmpty
-            ? failure(
-                context,
-                widget.imageUrl,
-                snapshot.error ?? StateError('Invalid image URL'),
-              )
-            : attempt(0),
-      );
-    },
-  );
+      },
+    );
+  }
 }

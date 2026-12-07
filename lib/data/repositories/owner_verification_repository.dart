@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
+import '../../core/config/local_firebase.dart';
+import '../../core/services/identity_document_cipher.dart';
 import '../models/owner_submission.dart';
 import '../../core/utils/image_url.dart';
 import 'auth_repository.dart';
@@ -17,9 +19,8 @@ class OwnerVerificationRepository {
   static final instance = OwnerVerificationRepository();
   final FirebaseAuth? _authOverride;
   final FirebaseFirestore? _firestoreOverride;
-  FirebaseAuth get _auth => _authOverride ?? FirebaseAuth.instance;
-  FirebaseFirestore get _firestore =>
-      _firestoreOverride ?? FirebaseFirestore.instance;
+  FirebaseAuth get _auth => _authOverride ?? appAuth;
+  FirebaseFirestore get _firestore => _firestoreOverride ?? appFirestore;
   static const _timeout = Duration(seconds: 20);
 
   List<OwnerSubmission> _decode(QuerySnapshot<Map<String, dynamic>> snapshot) {
@@ -95,7 +96,8 @@ class OwnerVerificationRepository {
     yield* ref.snapshots().map(decode);
   }
 
-  static bool validDocumentUrl(String value) => ImageUrl.isValid(value);
+  static bool validDocumentUrl(String value) =>
+      IdentityDocumentRef.parse(value) != null || ImageUrl.isValid(value);
 
   Future<void> submit({
     required String ktpNumber,
@@ -123,9 +125,7 @@ class OwnerVerificationRepository {
       sertifikatImageUrl,
       fotoRumahImageUrl,
     ].every(validDocumentUrl)) {
-      throw const AuthFailure(
-        'Lengkapi ketiga dokumen dengan URL gambar HTTPS yang valid.',
-      );
+      throw const AuthFailure('Lengkapi ketiga dokumen verifikasi.');
     }
     final userRef = _firestore.collection('users').doc(user.uid);
     final ref = _firestore.collection('ownerVerifications').doc(user.uid);

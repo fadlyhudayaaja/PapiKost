@@ -1,4 +1,5 @@
 import 'package:papikost_mobile/core/widgets/url_image.dart';
+import '../../../../core/config/cloudinary_config.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -37,13 +38,7 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
 
     return Scaffold(
       backgroundColor: AppColors.scaffold,
-      appBar: AppBar(
-        title: const Text('Detail Laporan'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_rounded),
-          onPressed: () => context.pop(),
-        ),
-      ),
+      appBar: AppBar(title: const Text('Detail Laporan')),
       body: _buildBody(prov),
     );
   }
@@ -92,7 +87,8 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
       case ViewState.success:
         final t = prov.selectedTicket!;
         final dateFmt = DateFormat('EEEE, dd MMMM yyyy', 'id_ID');
-        final isEditable = t.status == AppConstants.ticketStatusPending;
+        final isEditable =
+            t.bookingId.isEmpty && t.status == AppConstants.ticketStatusPending;
 
         return SingleChildScrollView(
           padding: const EdgeInsets.all(20),
@@ -164,6 +160,9 @@ class _TicketDetailPageState extends State<TicketDetailPage> {
                           width: 100,
                           height: 100,
                           child: UrlImage(
+                            requirePrivate: !CloudinaryConfig.isPublicTicket(
+                              url,
+                            ),
                             imageUrl: url,
                             fit: BoxFit.cover,
                             errorWidget: (_, _, _) =>

@@ -10,7 +10,10 @@ class KostModel extends Equatable {
   final String type; // PUTRA | PUTRI | CAMPUR
   final List<String> facilities;
   final List<String> imageUrls;
+  final String? facilityPhotoUrl;
   final bool isSplitBillAvailable;
+  final int? capacity;
+  int get maxOccupants => capacity ?? (isSplitBillAvailable ? 4 : 1);
   final int totalRooms;
   final int availableRooms;
   final double? latitude;
@@ -32,7 +35,9 @@ class KostModel extends Equatable {
     required this.type,
     required this.facilities,
     required this.imageUrls,
+    this.facilityPhotoUrl,
     required this.isSplitBillAvailable,
+    this.capacity,
     required this.totalRooms,
     required this.availableRooms,
     this.latitude,
@@ -55,8 +60,10 @@ class KostModel extends Equatable {
       pricePerMonth: (json['pricePerMonth'] as num).toDouble(),
       type: json['type'] as String? ?? 'CAMPUR',
       facilities: List<String>.from(json['facilities'] as List? ?? []),
+      facilityPhotoUrl: json['facilityPhotoUrl'] as String?,
       imageUrls: List<String>.from(json['imageUrls'] as List? ?? []),
       isSplitBillAvailable: json['isSplitBillAvailable'] as bool? ?? false,
+      capacity: json['kapasitas'] as int?,
       totalRooms: json['totalRooms'] as int? ?? 0,
       availableRooms: json['availableRooms'] as int? ?? 0,
       latitude: (json['latitude'] as num?)?.toDouble(),
@@ -80,7 +87,9 @@ class KostModel extends Equatable {
     'type': type,
     'facilities': facilities,
     'imageUrls': imageUrls,
+    if (facilityPhotoUrl != null) 'facilityPhotoUrl': facilityPhotoUrl,
     'isSplitBillAvailable': isSplitBillAvailable,
+    if (capacity != null) 'kapasitas': capacity,
     'totalRooms': totalRooms,
     'availableRooms': availableRooms,
     'latitude': latitude,
@@ -106,7 +115,9 @@ class KostModel extends Equatable {
     type,
     facilities,
     imageUrls,
+    facilityPhotoUrl,
     isSplitBillAvailable,
+    maxOccupants,
     totalRooms,
     availableRooms,
     verificationStatus,

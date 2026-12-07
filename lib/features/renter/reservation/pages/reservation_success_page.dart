@@ -6,11 +6,11 @@ import '../../../../core/router/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/widgets/app_button.dart';
-import '../../../../data/models/reservation_model.dart';
+import '../../../../data/repositories/booking_repository.dart';
 
 /// Layar akhir Alur 1: Eksplorasi → Reservasi → Sukses
 class ReservationSuccessPage extends StatelessWidget {
-  final ReservationModel reservation;
+  final BookingSummary reservation;
 
   const ReservationSuccessPage({super.key, required this.reservation});
 
@@ -43,11 +43,7 @@ class ReservationSuccessPage extends StatelessWidget {
                   width: 110,
                   height: 110,
                   decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF43A047), Color(0xFF66BB6A)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
+                    gradient: AppColors.successGradient,
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
@@ -74,9 +70,7 @@ class ReservationSuccessPage extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                reservation.isSplitBill
-                    ? 'Pengajuan sewa patungan Anda telah terkirim.\nMenunggu konfirmasi dari pemilik kost.'
-                    : 'Pengajuan sewa Anda telah terkirim.\nMenunggu konfirmasi dari pemilik kost.',
+                reservation.statusLabel,
                 style: AppTextStyles.bodyMedium.copyWith(
                   color: AppColors.grey500,
                 ),
@@ -105,35 +99,32 @@ class ReservationSuccessPage extends StatelessWidget {
                   children: [
                     Text('Ringkasan Reservasi', style: AppTextStyles.h4),
                     const Divider(height: 20),
-                    _SummaryRow(label: 'Kost', value: reservation.kostName),
+                    _SummaryRow(label: 'Kost', value: reservation.name),
                     const SizedBox(height: 10),
                     _SummaryRow(
                       label: 'Tipe Sewa',
-                      value: reservation.isSplitBill
-                          ? 'Patungan (${reservation.splitMemberCount} orang)'
+                      value: (reservation.people > 1)
+                          ? 'Patungan (${reservation.people} orang)'
                           : 'Solo',
-                      valueColor: reservation.isSplitBill
+                      valueColor: (reservation.people > 1)
                           ? AppColors.secondary
                           : null,
                     ),
                     const SizedBox(height: 10),
                     _SummaryRow(
                       label: 'Check-in',
-                      value: dateFmt.format(reservation.checkInDate),
+                      value: reservation.start == null
+                          ? '—'
+                          : dateFmt.format(reservation.start!),
                     ),
                     const Divider(height: 20),
                     _SummaryRow(
-                      label: reservation.isSplitBill
+                      label: (reservation.people > 1)
                           ? 'Per Orang/Bulan'
                           : 'Total/Bulan',
-                      value: currFmt.format(
-                        reservation.isSplitBill &&
-                                reservation.pricePerPerson != null
-                            ? reservation.pricePerPerson!
-                            : reservation.totalPrice,
-                      ),
+                      value: currFmt.format(reservation.monthlyShare),
                       isTotal: true,
-                      valueColor: reservation.isSplitBill
+                      valueColor: (reservation.people > 1)
                           ? AppColors.secondary
                           : AppColors.primary,
                     ),
@@ -157,7 +148,7 @@ class ReservationSuccessPage extends StatelessWidget {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            'Menunggu Konfirmasi Pemilik',
+                            'Durasi ${reservation.months} bulan',
                             style: AppTextStyles.labelSmall.copyWith(
                               color: AppColors.statusPending,
                             ),

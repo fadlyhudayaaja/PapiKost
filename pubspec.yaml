@@ -15,8 +15,6 @@ dependencies:
   google_fonts: ^6.2.1
   shimmer: ^3.0.0
   cached_network_image: ^3.4.1
-  flutter_svg: ^2.0.10+1
-  lottie: ^3.1.2
   smooth_page_indicator: ^1.1.0
 
   # State Management
@@ -25,11 +23,9 @@ dependencies:
   # Networking
   dio: ^5.7.0
   html: ^0.15.6
-  pretty_dio_logger: ^1.4.0
 
   # Storage & Auth
   flutter_secure_storage: ^9.2.2
-  shared_preferences: ^2.3.3
 
   # Utils
   intl: ^0.19.0
@@ -44,9 +40,23 @@ dependencies:
   firebase_auth: ^7.0.1
   cloud_firestore: ^7.1.0
 
+  # Photo selection
+  image_picker: ^1.2.4
+  file_selector: ^1.1.0
+  firebase_ai: ^5.2.0
+  firebase_app_check: ^0.5.2
+  cryptography: ^2.9.0
+  image: ^4.13.1
+
+dependency_overrides:
+  # archive 4.7.x introduces zstd multi-threaded FFI files that exhaust Windows
+  # file handles during kernel compilation. Pin to 4.6.0 until upstream fixes it.
+  archive: 4.6.0
+
 dev_dependencies:
   file: ^7.0.1
   flutter_cache_manager: ^3.4.5
+  pretty_dio_logger: ^1.4.0
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0

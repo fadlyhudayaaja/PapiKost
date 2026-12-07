@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:dio/dio.dart';
+import 'package:firebase_ai/firebase_ai.dart';
 
-import '../../../../core/constants/app_constants.dart';
+import '../../catalog_search.dart';
+
+import '../../../../core/config/cloudinary_config.dart';
+import '../../../../core/config/local_firebase.dart';
 import '../../../../data/repositories/kost_repository.dart';
 import '../../../../data/models/kost_model.dart';
 
@@ -30,7 +33,33 @@ class PapibotProvider extends ChangeNotifier {
   List<ChatMessage> get messages => List.unmodifiable(_messages);
   bool get isBotTyping => _isBotTyping;
 
-  PapibotProvider() {
+  final CloudinaryConfig config;
+  final KostRepository catalog;
+  String? _uid;
+  int _generation = 0;
+
+  void bindUser(String? uid) {
+    if (uid == _uid) return;
+    _uid = uid;
+    clearMessages();
+  }
+
+  final Future<String?> Function(String) _generate;
+  static Future<String?> _gemini(String prompt) async {
+    final model = FirebaseAI.googleAI().generativeModel(
+      model: const String.fromEnvironment(
+        'PAPIBOT_MODEL',
+        defaultValue: 'gemini-3.1-flash-lite',
+      ),
+    );
+    return (await model.generateContent([Content.text(prompt)])).text;
+  }
+
+  PapibotProvider(
+    this.config,
+    this.catalog, {
+    Future<String?> Function(String)? generate,
+  }) : _generate = generate ?? _gemini {
     _messages.add(
       ChatMessage(
         id: 'welcome',
@@ -48,7 +77,8 @@ class PapibotProvider extends ChangeNotifier {
   }
 
   Future<void> sendMessage(String text) async {
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty || _isBotTyping) return;
+    final generation = _generation;
 
     _messages.add(
       ChatMessage(
@@ -62,8 +92,8 @@ class PapibotProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await _callGeminiApi(text);
-      final suggestions = await _getSuggestions(text);
+      final (response, suggestions) = await _chat(text);
+      if (generation != _generation) return;
 
       _isBotTyping = false;
       _messages.add(
@@ -75,12 +105,15 @@ class PapibotProvider extends ChangeNotifier {
           kostSuggestions: suggestions.isNotEmpty ? suggestions : null,
         ),
       );
-    } catch (_) {
+    } catch (error) {
+      if (generation != _generation) return;
       _isBotTyping = false;
       _messages.add(
         ChatMessage(
           id: '${DateTime.now().millisecondsSinceEpoch}_err',
-          text: 'Maaf, saya sedang mengalami gangguan. Silakan coba lagi.',
+          text: error is FormatException
+              ? error.message
+              : 'PapiBot belum dapat menjawab. Silakan coba lagi.',
           sender: MessageSender.bot,
           timestamp: DateTime.now(),
         ),
@@ -89,99 +122,88 @@ class PapibotProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String> _callGeminiApi(String userMessage) async {
-    // Tanpa API key → pakai fallback
-    if (AppConstants.geminiApiKey == 'YOUR_GEMINI_API_KEY') {
-      // Simulasi delay berpikir
-      await Future.delayed(const Duration(milliseconds: 800));
-      return _getFallbackResponse(userMessage);
+  Future<(String, List<KostModel>)> _chat(String message) async {
+    if (message.length > 1500) {
+      throw const FormatException('Gunakan pesan maksimal 1500 karakter.');
     }
-
-    final dio = Dio();
-    try {
-      final response = await dio.post(
-        '${AppConstants.geminiBaseUrl}?key=${AppConstants.geminiApiKey}',
-        data: {
-          'contents': [
-            {
-              'parts': [
-                {
-                  'text':
-                      'Kamu adalah PapiBot, asisten AI untuk aplikasi PapiKost. '
-                      'Fokus membantu pencarian kost di Medan, khususnya area USU. '
-                      'Berikan respons singkat (maks 150 kata) dalam Bahasa Indonesia yang ramah. '
-                      'Pertanyaan pengguna: $userMessage',
-                },
-              ],
-            },
-          ],
-          'generationConfig': {'temperature': 0.7, 'maxOutputTokens': 250},
-        },
+    final question = message.trim().toLowerCase();
+    if (RegExp(
+      r'^(halo|hai|hi|hallo|selamat pagi|selamat malam)( papibot)?[!.?]*$',
+    ).hasMatch(question)) {
+      return (
+        'Halo! Mau cari kost di daerah mana? Anda juga bisa tanya cara sewa solo atau patungan.',
+        <KostModel>[],
       );
-      final candidates = response.data['candidates'] as List?;
-      if (candidates != null && candidates.isNotEmpty) {
-        return candidates[0]['content']['parts'][0]['text'] as String;
+    }
+    if (RegExp(
+      r'^(bagaimana |gimana )?(cara|caranya) (mengajukan |ajukan )?(sewa|booking)( solo| sendiri| patungan)?[?.!]*$',
+    ).hasMatch(question)) {
+      return (
+        question.contains('patungan')
+            ? 'Pilih kost yang mendukung patungan. Di detail kost, pilih sewa patungan, undang teman yang sudah terverifikasi, lalu kirim pengajuan. Pemilik bisa meninjau setelah teman menyetujui undangan.'
+            : 'Dari detail kost, pilih Sewa Solo, isi durasi dan tanggal mulai, lalu tekan Ajukan sewa. Akun penyewa harus terverifikasi. Anda bisa melihat statusnya di riwayat pengajuan.',
+        <KostModel>[],
+      );
+    }
+    final search = CatalogSearch.parse(message);
+    if (search != null) {
+      final snapshot = await catalog.readBotCatalog();
+      final rooms = search.matches(snapshot.rooms);
+      if (snapshot.cached && snapshot.rooms.isEmpty) {
+        return (
+          'Belum ada katalog tersimpan di HP. Buka katalog saat terhubung ke internet.',
+          rooms,
+        );
       }
-      return _getFallbackResponse(userMessage);
-    } on DioException {
-      return _getFallbackResponse(userMessage);
+      final answer = rooms.isEmpty
+          ? 'Belum ada kamar yang cocok. Coba ubah lokasi, fasilitas, atau harga.'
+          : 'Berikut kamar yang sesuai dengan pencarian Anda.';
+      return (
+        snapshot.cached
+            ? '$answer Data tersimpan di HP. Harga dan ketersediaan bisa berubah.'
+            : answer,
+        rooms,
+      );
     }
-  }
-
-  Future<List<KostModel>> _getSuggestions(String query) async {
-    final q = query.toLowerCase();
-    final hasKostIntent =
-        q.contains('kost') ||
-        q.contains('sewa') ||
-        q.contains('kamar') ||
-        q.contains('rekomendasikan') ||
-        q.contains('cari');
-
-    if (!hasKostIntent) return [];
-
-    final all = await KostRepository.instance.fetchAll();
-    return all
-        .where((k) {
-          if (q.contains('putri') && k.type != 'PUTRI') return false;
-          if (q.contains('putra') && k.type != 'PUTRA') return false;
-          if (q.contains('patungan') && !k.isSplitBillAvailable) return false;
-          if ((q.contains('murah') || q.contains('800') || q.contains('900')) &&
-              k.pricePerMonth > 1000000)
-            return false;
-          return true;
-        })
-        .take(3)
+    final snapshot = await catalog.readBotCatalog();
+    final rooms = snapshot.rooms
+        .where((r) => r.availableRooms > 0 && r.verificationStatus == 'ACC')
+        .take(4)
         .toList();
-  }
-
-  String _getFallbackResponse(String query) {
-    final q = query.toLowerCase();
-    if (q.contains('harga') || q.contains('murah') || q.contains('budget')) {
-      return 'Untuk kost dengan harga terjangkau di Medan, saya punya beberapa rekomendasi! '
-          'Harga mulai dari Rp 800.000/bulan. Lihat pilihan di bawah 👇';
+    if (!localEmulators &&
+        !snapshot.cached &&
+        _uid != null &&
+        rooms.isNotEmpty) {
+      try {
+        // Use only structured catalog attributes. Free-form user text can contain identity data.
+        final topic = question.contains('fasilitas')
+            ? 'fasilitas'
+            : question.contains('harga')
+            ? 'harga'
+            : 'pilihan kamar';
+        final rows = rooms.indexed.map(
+          (entry) =>
+              'Kamar ${entry.$1 + 1}: Rp ${entry.$2.pricePerMonth} per bulan, fasilitas ${entry.$2.facilities.where(const {"AC", "WiFi", "TV", "Laundry", "Dapur Bersama"}.contains).join(", ")}',
+        );
+        final result = await _generate(
+          'Jelaskan $topic kepada penyewa dalam bahasa Indonesia berdasarkan daftar ini. Gunakan nomor urut kamar. ${rows.join("; ")}',
+        ).timeout(const Duration(seconds: 20));
+        if (result != null && result.isNotEmpty) return (result, rooms);
+      } on Exception {
+        // Quota, attestation and connectivity failures share the catalog fallback.
+      }
     }
-    if (q.contains('patungan') || q.contains('split')) {
-      return 'Fitur Sewa Patungan PapiKost memungkinkan kamu berbagi biaya 2–4 orang. '
-          'Hemat lebih banyak bersama teman! Ini kost yang bisa patungan 👇';
-    }
-    if (q.contains('putri')) {
-      return 'Kost khusus putri yang nyaman dan aman di Medan. '
-          'Semua dengan keamanan terjamin. Ini rekomendasinya 👇';
-    }
-    if (q.contains('putra')) {
-      return 'Kost putra strategis di sekitar USU dan Fasilkom. '
-          'Akses mudah ke kampus! Ini pilihannya 👇';
-    }
-    if (q.contains('ac') || q.contains('wifi') || q.contains('fasilitas')) {
-      return 'Berikut kost dengan fasilitas lengkap termasuk WiFi dan AC di Medan 👇';
-    }
-    if (q.contains('usu') || q.contains('fasilkom') || q.contains('kampus')) {
-      return 'Kost-kost strategis dekat kampus USU Medan yang bisa saya rekomendasikan 👇';
-    }
-    return 'Berikut beberapa kost yang mungkin sesuai kebutuhan kamu di Medan 👇';
+    return (
+      rooms.isEmpty
+          ? 'Belum ada kamar tersedia.'
+          : 'Berikut pilihan dari katalog yang dapat Anda bandingkan.',
+      rooms,
+    );
   }
 
   void clearMessages() {
+    _generation++;
+    _isBotTyping = false;
     _messages.clear();
     _messages.add(
       ChatMessage(
