@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+<<<<<<< HEAD
 import 'package:flutter/foundation.dart';
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
 import 'dart:math' as math;
 
 import '../../core/config/local_firebase.dart';
@@ -57,6 +60,7 @@ class BookingSummary {
   factory BookingSummary.fromMap(
     Map<String, dynamic> data, {
     String? documentId,
+<<<<<<< HEAD
   }) {
     final details = data['roomDetails'] as Map?;
     final roommates = [
@@ -82,6 +86,26 @@ class BookingSummary {
       start: (data['checkInDate'] as Timestamp?)?.toDate().toUtc(),
     );
   }
+=======
+  }) => BookingSummary(
+    id: documentId ?? data['id'] as String? ?? '',
+    notes: data['notes'] as String? ?? '',
+    address: data['roomDetails']?['alamat'] ?? '',
+    city: data['roomDetails']?['daerah'] ?? '',
+    ownerName: data['roomDetails']?['ownerName'] ?? '',
+    facilities: List<String>.from(data['roomDetails']?['fasilitas'] ?? []),
+    photo: data['fotoKamar'] as String? ?? '',
+    roommates: [for (final m in data['roommates'] as List) m['nama'] as String],
+    end: (data['checkOutDate'] as Timestamp?)?.toDate().toUtc(),
+    name: data['namaKost'] as String,
+    renter: data['mainRenterName'] as String,
+    status: data['bookingStatus'] as String,
+    people: 1 + (data['roommates'] as List).length,
+    months: data['durasiBulan'] as int,
+    monthlyShare: (data['hargaPerOrang'] as num).toDouble(),
+    start: (data['checkInDate'] as Timestamp?)?.toDate().toUtc(),
+  );
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
 }
 
 class ReviewParticipant {
@@ -114,11 +138,14 @@ class BookingRepository {
   final ReservationRepository _reservations;
   final CloudinaryConfig config;
 
+<<<<<<< HEAD
   /// Tanggal sewa disimpan sebagai tengah malam UTC. WIB (UTC+7) berada
   /// 7 jam lebih maju, sehingga kamar baru dilepas saat hari check-out
   /// dimulai di zona waktu pengguna.
   static const _wibOffset = Duration(hours: 7);
 
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   String get _uid =>
       appAuth.currentUser?.uid ??
       (throw const AuthFailure('Silakan masuk kembali.'));
@@ -126,6 +153,7 @@ class BookingRepository {
       appFirestore.collection('bookings');
 
   Future<void> publishDirectoryEntry() async {
+<<<<<<< HEAD
     final user = appAuth.currentUser;
     final email = user?.email?.trim().toLowerCase();
     if (user == null || email == null || email.isEmpty) {
@@ -141,6 +169,15 @@ class BookingRepository {
         .collection('roommateDirectory')
         .doc(email)
         .set({'uid': user.uid, 'nama': nama});
+=======
+    final user = appAuth.currentUser!;
+    final p = (await appFirestore.collection('users').doc(user.uid).get())
+        .data()!;
+    await appFirestore
+        .collection('roommateDirectory')
+        .doc(user.email!.toLowerCase())
+        .set({'uid': user.uid, 'nama': p['name']});
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   }
 
   Future<RoommateCandidate> lookup(String email) async {
@@ -148,6 +185,7 @@ class BookingRepository {
     if (key.contains('/') || key.length > 254 || !key.contains('@')) {
       throw const AuthFailure('Periksa email teman.');
     }
+<<<<<<< HEAD
     // Direktori hanya berisi uid + nama sehingga aman dibaca renter terverifikasi.
     // Query langsung ke koleksi users tidak dipakai: rules melarang list dan
     // dokumen user memuat referensi identitas tersegel.
@@ -171,6 +209,18 @@ class BookingRepository {
       throw const AuthFailure('Teman belum tersedia untuk diundang.');
     }
     return RoommateCandidate(uid, nama, key);
+=======
+    final d =
+        (await appFirestore
+                .collection('roommateDirectory')
+                .doc(key)
+                .get(const GetOptions(source: Source.server)))
+            .data();
+    if (d == null || d['uid'] == _uid) {
+      throw const AuthFailure('Teman belum tersedia untuk diundang.');
+    }
+    return RoommateCandidate(d['uid'], d['nama'], key);
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   }
 
   void _shareProfile(
@@ -277,7 +327,12 @@ class BookingRepository {
           );
         }
         return existing['bookingStatus'] as String;
+<<<<<<< HEAD
       }      final profile = appFirestore.collection('users').doc(uid);
+=======
+      }
+      final profile = appFirestore.collection('users').doc(uid);
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
       final applicant = (await tx.get(profile)).data()!;
       final name = applicant['name'];
       final k = (await tx.get(
@@ -321,6 +376,7 @@ class BookingRepository {
         );
       }
       return 'MENUNGGU_TEMAN';
+<<<<<<< HEAD
     }).onError<FirebaseException>((error, stack) async {
       if (error.code != 'permission-denied') {
         Error.throwWithStackTrace(error, stack);
@@ -359,6 +415,8 @@ class BookingRepository {
       throw const AuthFailure(
         'Pengajuan tidak dapat diproses. Kamu mungkin sudah memiliki sewa aktif di kos ini.',
       );
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     });
   }
 
@@ -707,7 +765,11 @@ class BookingRepository {
         .where(
           'checkOutDate',
           isLessThanOrEqualTo: Timestamp.fromDate(
+<<<<<<< HEAD
             DateTime.now().toUtc().add(_wibOffset),
+=======
+            DateTime.now().toUtc().add(const Duration(hours: 7)),
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
           ),
         )
         .limit(25)

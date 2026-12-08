@@ -30,11 +30,16 @@ class _TicketFormPageState extends State<TicketFormPage> {
   String _category = 'LISTRIK';
   DateTime _incidentDate = DateTime.now();
   String? _uid, _reservationId;
+<<<<<<< HEAD
   ReservationModel? _selected;
   Future<List<ReservationModel>>? _choices;
   bool get _isEdit => widget.existingTicket != null;
   bool get _isSplitBooking =>
       !_isEdit && (_selected?.isSplitBill ?? false);
+=======
+  Future<List<ReservationModel>>? _choices;
+  bool get _isEdit => widget.existingTicket != null;
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   final Set<int> _uploads = {};
 
   @override
@@ -67,7 +72,10 @@ class _TicketFormPageState extends State<TicketFormPage> {
       _uploads.clear();
       if (!_isEdit) {
         _reservationId = null;
+<<<<<<< HEAD
         _selected = null;
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         _choices = uid == null
             ? null
             : context.read<TicketRepository>().eligibleReservations(uid);
@@ -133,17 +141,27 @@ class _TicketFormPageState extends State<TicketFormPage> {
         );
       } else {
         if (_reservationId == null) return;
+<<<<<<< HEAD
         final split = _isSplitBooking;
         result = await provider.createTicket(
           requestId: _requestId,
           reservationId: _reservationId!,
           split: split,
+=======
+        result = await provider.createTicket(
+          requestId: _requestId,
+          reservationId: _reservationId!,
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
           title: _titleCtrl.text,
           description: _descCtrl.text,
           category: _category,
           incidentDate: _incidentDate,
+<<<<<<< HEAD
           // Tiket patungan hanya menyimpan satu foto (fotoUrl).
           imageUrls: split ? photos.take(1).toList() : photos,
+=======
+          imageUrls: photos,
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         );
       }
       if (!mounted || result == null) return;
@@ -207,12 +225,16 @@ class _TicketFormPageState extends State<TicketFormPage> {
                     .toList(),
                 onChanged: provider.isSubmitting
                     ? null
+<<<<<<< HEAD
                     : (value) => setState(() {
                         _reservationId = value;
                         _selected = choices
                             .where((item) => item.id == value)
                             .firstOrNull;
                       }),
+=======
+                    : (value) => setState(() => _reservationId = value),
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
                 validator: (value) => value == null
                     ? 'Pilih kost dari reservasi yang sudah disetujui.'
                     : null,
@@ -273,11 +295,17 @@ class _TicketFormPageState extends State<TicketFormPage> {
               maintainState: true,
               tilePadding: EdgeInsets.zero,
               title: const Text('Foto (opsional)'),
+<<<<<<< HEAD
               subtitle: Text(
                 _isSplitBooking ? 'Pilih 1 foto' : 'Pilih maksimal 3 foto',
               ),
               children: List.generate(
                 _isSplitBooking ? 1 : 3,
+=======
+              subtitle: const Text('Pilih maksimal 3 foto'),
+              children: List.generate(
+                3,
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
                 (i) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: PhotoUploadField(
@@ -285,9 +313,13 @@ class _TicketFormPageState extends State<TicketFormPage> {
                     urlKey: ValueKey('ticket-photo-url-$i'),
                     controller: _photoControllers[i],
                     label: 'Foto ${i + 1}',
+<<<<<<< HEAD
                     purpose: _isSplitBooking
                         ? PhotoPurpose.roomTicket
                         : PhotoPurpose.ticket,
+=======
+                    purpose: PhotoPurpose.ticket,
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
                     readOnly: provider.isSubmitting,
                     onBusyChanged: (busy) => setState(() {
                       if (busy) {

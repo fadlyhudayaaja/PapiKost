@@ -303,6 +303,7 @@ class _TicketCard extends StatelessWidget {
                       tooltip: 'Edit',
                       onPressed: onEdit,
                     ),
+<<<<<<< HEAD
                   if (ticket.bookingId.isEmpty)
                     IconButton(
                       icon: const Icon(
@@ -318,6 +319,22 @@ class _TicketCard extends StatelessWidget {
                       tooltip: 'Hapus',
                       onPressed: onDelete,
                     ),
+=======
+                  IconButton(
+                    icon: const Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: AppColors.error,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    padding: EdgeInsets.zero,
+                    tooltip: 'Hapus',
+                    onPressed: onDelete,
+                  ),
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
                 ],
               ),
             ],

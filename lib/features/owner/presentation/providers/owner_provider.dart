@@ -9,7 +9,10 @@ import '../../../../data/models/ticket_model.dart';
 import '../../../../data/models/user_model.dart';
 import '../../../../data/repositories/kost_repository.dart';
 import '../../../../data/repositories/booking_repository.dart';
+<<<<<<< HEAD
 import '../../../../data/repositories/auth_repository.dart';
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
 import '../../../../data/repositories/reservation_repository.dart';
 import '../../../../data/repositories/ticket_repository.dart';
 
@@ -416,6 +419,7 @@ class OwnerProvider extends ChangeNotifier {
           'DONE' => 'SELESAI',
           _ => throw StateError('Status tidak valid'),
         };
+<<<<<<< HEAD
         final bookings = bookingRepository;
         if (bookings == null) {
           throw const AuthFailure(
@@ -423,6 +427,9 @@ class OwnerProvider extends ChangeNotifier {
           );
         }
         await bookings.advanceTicket(ticketId, status, ownerNote);
+=======
+        await bookingRepository!.advanceTicket(ticketId, status, ownerNote);
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         return;
       }
       final updated = await _ticketRepository.updateStatus(

@@ -62,12 +62,18 @@ class AdminUserRepository {
   Stream<List<UserModel>> applicants(String role) => _firestore
       .collection('users')
       .where('role', isEqualTo: role)
+<<<<<<< HEAD
       .where('verificationStatus', whereIn: [
         'MENUNGGU_VERIFIKASI',
         'TERVERIFIKASI',
         'DITOLAK',
       ])
       .snapshots()
+=======
+      .where('verificationStatus', isNotEqualTo: 'BELUM_UPLOAD')
+      .snapshots(includeMetadataChanges: true)
+      .where((snapshot) => !snapshot.metadata.isFromCache)
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
       .map(_decode);
 
   Stream<UserModel?> applicant(String uid) => _firestore
@@ -104,6 +110,7 @@ class AdminUserRepository {
         'rejectionReason': approve ? null : message,
         'reviewNoticeId': notice.id,
       });
+<<<<<<< HEAD
       if (approve && applicant.role == 'RENTER') {
         tx.set(
           _firestore
@@ -112,6 +119,8 @@ class AdminUserRepository {
           {'uid': applicant.id, 'nama': data['name']},
         );
       }
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
       tx.set(notice, {
         'id': notice.id,
         'recipientUid': applicant.id,

@@ -89,24 +89,37 @@ class TicketRepository {
         (doc) =>
             doc.exists &&
                 doc.data() != null &&
+<<<<<<< HEAD
+=======
+                doc.data()!['bookingId'] == null &&
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
                 doc.data()!['renterId'] == _uid()
             ? TicketModel.fromJson({...doc.data()!, 'id': doc.id})
             : null,
       );
 
   Future<List<ReservationModel>> eligibleReservations(String uid) async {
+<<<<<<< HEAD
     // 1. Reservasi solo (koleksi reservations, status APPROVED)
     final soloSnap = await _firestore
+=======
+    final snapshot = await _firestore
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         .collection('reservations')
         .where('renterId', isEqualTo: uid)
         .get(const GetOptions(source: Source.server))
         .timeout(_timeout);
+<<<<<<< HEAD
     final soloItems = soloSnap.docs
+=======
+    final items = snapshot.docs
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         .map((doc) => ReservationModel.fromJson({...doc.data(), 'id': doc.id}))
         .where(
           (item) =>
               item.status == 'APPROVED' &&
               (item.checkOutDate == null ||
+<<<<<<< HEAD
                   DateTime.now().isBefore(item.checkOutDate!)),
         )
         .toList();
@@ -157,6 +170,12 @@ class TicketRepository {
     }
 
     final items = [...soloItems, ...splitItems];
+=======
+                  (!DateTime.now().isBefore(item.checkInDate) &&
+                      DateTime.now().isBefore(item.checkOutDate!))),
+        )
+        .toList();
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     items.sort((a, b) => a.kostName.compareTo(b.kostName));
     return items;
   }
@@ -223,7 +242,10 @@ class TicketRepository {
   Future<TicketModel> createTicket({
     String? requestId,
     required String reservationId,
+<<<<<<< HEAD
     bool split = false,
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     required String title,
     required String description,
     required String category,
@@ -246,6 +268,7 @@ class TicketRepository {
         final profile = (await transaction.get(
           _firestore.collection('users').doc(uid),
         )).data();
+<<<<<<< HEAD
         if (profile?['role'] != 'RENTER') {
           throw const AuthFailure('Hanya penyewa yang dapat mengirim laporan.');
         }
@@ -318,6 +341,34 @@ class TicketRepository {
                         data['imageUrls'] as List?,
                       );
             if (!matches) {
+=======
+        final reservation = (await transaction.get(
+          _firestore.collection('reservations').doc(reservationId),
+        )).data();
+        if (profile?['role'] != 'RENTER') {
+          throw const AuthFailure('Hanya penyewa yang dapat mengirim laporan.');
+        }
+        if (reservation == null ||
+            reservation['renterId'] != uid ||
+            reservation['status'] != 'APPROVED') {
+          throw const AuthFailure(
+            'Pilih reservasi milikmu yang sudah disetujui pemilik kost.',
+          );
+        }
+        if (requestId != null) {
+          final prior = (await transaction.get(ref)).data();
+          if (prior != null) {
+            if (prior['renterId'] != uid ||
+                prior['reservationId'] != reservationId ||
+                prior['title'] != data['title'] ||
+                prior['description'] != data['description'] ||
+                prior['category'] != data['category'] ||
+                prior['incidentDate'] != data['incidentDate'] ||
+                !listEquals(
+                  prior['imageUrls'] as List?,
+                  data['imageUrls'] as List?,
+                )) {
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
               throw const AuthFailure(
                 'Laporan sebelumnya berbeda. Periksa riwayat.',
               );
@@ -325,6 +376,7 @@ class TicketRepository {
             return TicketModel.fromJson({...prior, 'id': ref.id});
           }
         }
+<<<<<<< HEAD
 
         final values = isSplit
             ? <String, dynamic>{
@@ -362,6 +414,23 @@ class TicketRepository {
           ownerId,
           isSplit ? 'MENUNGGU' : 'PENDING',
         );
+=======
+        final values = <String, dynamic>{
+          ...data,
+          'reservationId': reservationId,
+          'ownerId': reservation['ownerId'],
+          'kostId': reservation['kostId'],
+          'kostName': reservation['kostName'],
+          'renterId': uid,
+          'renterName': profile!['name'],
+          'status': 'PENDING',
+          'ownerNote': null,
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+        transaction.set(ref, values);
+        _notice(transaction, ref.id, reservation['ownerId'], 'PENDING');
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         final now = DateTime.now();
         return TicketModel.fromJson({
           ...values,
@@ -432,7 +501,11 @@ class TicketRepository {
             'Laporan tidak ditemukan atau bukan milik akun ini.',
           );
         }
+<<<<<<< HEAD
         if (!['PENDING', 'MENUNGGU'].contains(old['status'])) {
+=======
+        if (old['status'] != 'PENDING') {
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
           throw const AuthFailure(
             'Laporan yang sudah diproses tidak dapat dihapus.',
           );

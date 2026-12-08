@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # PapiKost pada Firebase Spark
 
 Flutter menggunakan Firebase Authentication dan Cloud Firestore pada proyek **papikost-913c2**. Foto baru dikirim langsung ke akun Cloudinary **u4uspioj**. Backend lama berada di `functions/` untuk pembandingan dan tes historis. Konfigurasi deployment utama hanya berisi Firestore. Hasil uji aktual tercatat di [PROGRESS.md](PROGRESS.md).
@@ -66,11 +67,204 @@ Pakai JDK 21+ (misalnya JBR Android Studio) dan Firebase CLI untuk emulator. Sui
 flutter pub get
 flutter analyze
 flutter test --concurrency=2
+=======
+# PapiKost
+
+**Aplikasi mobile pencarian, pemesanan, dan manajemen kost berbasis Flutter.**
+
+Proyek Akhir Pemrograman Mobile | Semester Ganjil T.A. 2026/2027 | Program Studi Ilmu Komputer, Universitas Sumatera Utara
+
+[![Flutter](https://img.shields.io/badge/Flutter-Mobile-02569B?logo=flutter&logoColor=white)](https://flutter.dev/)
+[![Firebase](https://img.shields.io/badge/Firebase-Spark-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com/)
+[![Release](https://img.shields.io/badge/Release-v1.0.1-238636)](https://github.com/fadlyhudayaaja/PapiKost/releases/tag/v1.0.1)
+
+## Download Aplikasi
+
+**[Unduh PapiKost - APK Android Release (68,1 MB)](https://github.com/fadlyhudayaaja/PapiKost/releases/download/v1.0.1/app-release.apk)**
+
+[Halaman GitHub Release v1.0.1](https://github.com/fadlyhudayaaja/PapiKost/releases/tag/v1.0.1) | [Source code](https://github.com/fadlyhudayaaja/PapiKost)
+
+### Instalasi Android
+
+1. Unduh `app-release.apk` melalui tautan di atas.
+2. Buka APK pada perangkat Android. Jika diminta, izinkan instalasi dari sumber tersebut.
+3. Instal dan buka PapiKost. Pastikan perangkat terhubung ke internet.
+4. Daftar atau masuk menggunakan akun yang sesuai dengan peran pengguna.
+
+Tag distribusi GitHub adalah `v1.0.1`; versi internal aplikasi pada `pubspec.yaml` adalah `1.0.0+1`.
+
+## Tentang PapiKost
+
+PapiKost dikembangkan untuk mempermudah pencarian kost, pemesanan kamar, serta pengelolaan hunian dalam satu aplikasi. Proses pencarian informasi, komunikasi pemesanan, pengaturan ketersediaan kamar, dan pelaporan kerusakan yang sebelumnya dapat tersebar di berbagai media dikelola melalui alur terintegrasi.
+
+PapiKost mendukung pemesanan individual (solo) dan bersama teman (patungan), sehingga pengguna dapat mengajukan hunian sesuai kebutuhannya. Aplikasi juga membantu pemilik kost mengelola properti dan pengajuan penyewa, serta menyediakan dashboard bagi administrator untuk menangani verifikasi dan status akun.
+
+## Tujuan dan Target Pengguna
+
+- Mempermudah mahasiswa, pekerja, dan masyarakat umum mencari serta memesan kamar kost.
+- Membantu pemilik kost mengelola informasi properti, stok kamar, reservasi, dan laporan kerusakan.
+- Mendukung pemesanan solo dan patungan dengan alur persetujuan yang terstruktur.
+- Membantu administrator mengelola verifikasi dan akses akun pengguna.
+
+## Fitur Utama
+
+| Peran | Fitur | Deskripsi |
+| --- | --- | --- |
+| Penyewa | Autentikasi dan verifikasi | Registrasi, login, pengelolaan profil, serta pengajuan dokumen KTP/KK. |
+| Penyewa | Katalog kost | Menjelajahi dan melihat informasi kost, kamar, harga, serta fasilitas. |
+| Penyewa | Pemesanan solo | Mengajukan pemesanan kamar secara individual dan memantau statusnya. |
+| Penyewa | Pemesanan patungan | Mengundang teman yang terdaftar, menanggapi undangan, dan mengajukan pemesanan bersama. |
+| Penyewa | Kamar Saya | Melihat kamar yang disewa, informasi masa sewa, dan riwayat. |
+| Penyewa | Laporan kerusakan | Membuat tiket kerusakan, melampirkan foto opsional, dan memantau status penanganan. |
+| Penyewa | PapiBot | Asisten berbasis Gemini AI dengan rekomendasi katalog Firestore sebagai fallback. |
+| Pemilik | Verifikasi properti | Mengajukan dokumen untuk peninjauan kepemilikan properti. |
+| Pemilik | Manajemen kost | Menambah dan mengelola properti, kamar, foto, fasilitas, dan stok. |
+| Pemilik | Manajemen reservasi | Meninjau pengajuan penyewa dan menyetujui atau menolak pemesanan. |
+| Pemilik | Penanganan tiket | Menangani laporan dengan status Menunggu, Diproses, dan Selesai. |
+| Admin | Dashboard dan verifikasi | Meninjau dokumen identitas serta pengajuan verifikasi properti. |
+| Admin | Manajemen pengguna | Menangguhkan atau mengaktifkan kembali akses akun melalui aplikasi. |
+| Pengguna | Notifikasi | Menerima notifikasi dalam aplikasi terkait keputusan pemesanan, verifikasi, dan status tiket sesuai peran. |
+
+## Alur Penggunaan
+
+```mermaid
+flowchart TD
+    A[Registrasi atau Login] --> B{Peran pengguna}
+    B -->|Penyewa| C[Verifikasi identitas]
+    C --> D[Cari dan pilih kost]
+    D --> E{Jenis pemesanan}
+    E -->|Solo| G[Pengajuan reservasi]
+    E -->|Patungan| F[Undangan dan persetujuan teman]
+    F --> G
+    B -->|Pemilik| H[Verifikasi dan kelola properti]
+    H --> I[Peninjauan pengajuan]
+    G --> I
+    I --> J{Keputusan pemilik}
+    J -->|Disetujui| K[Kamar Saya dan stok diperbarui]
+    J -->|Ditolak| L[Notifikasi keputusan]
+    K --> M[Laporan kerusakan jika diperlukan]
+    M --> N[Pemilik menangani tiket]
+    B -->|Admin| O[Dashboard dan verifikasi pengguna atau properti]
+```
+
+## Teknologi yang Digunakan
+
+| Teknologi | Peran dalam aplikasi |
+| --- | --- |
+| Flutter dan Dart | Antarmuka dan logika aplikasi lintas platform. |
+| Firebase Authentication | Autentikasi pengguna dengan email dan kata sandi. |
+| Cloud Firestore | Basis data, transaksi, aturan akses, dan pembaruan data melalui snapshots. |
+| Cloudinary | Penyimpanan foto publik dan ciphertext dokumen identitas. |
+| Firebase AI Logic / Gemini | Integrasi kecerdasan buatan pada PapiBot. |
+| Provider | Pengelolaan state antarmuka. |
+| GoRouter | Navigasi serta pengaturan rute aplikasi. |
+| AES-256-GCM | Enkripsi dokumen tertentu sebelum unggah ke Cloudinary. |
+| Flutter Test dan Firebase Emulator | Pengujian aplikasi serta aturan keamanan dan transaksi. |
+
+## Arsitektur Sistem
+
+```mermaid
+flowchart LR
+    U[Penyewa / Pemilik / Admin] --> UI[Flutter UI]
+    UI --> P[Provider / State]
+    P --> R[Repository dan service]
+    R --> A[Firebase Authentication]
+    R --> F[Cloud Firestore]
+    R --> C[Cloudinary]
+    R --> AI[Firebase AI Logic / Gemini]
+    AI -. Fallback katalog .-> F
+```
+
+Arsitektur memisahkan antarmuka, pengelolaan state, repository, dan service. Flutter berkomunikasi dengan layanan cloud melalui SDK dan API yang digunakan aplikasi. Firestore Rules mengatur akses berdasarkan identitas dan peran pengguna. Transaksi Firestore digunakan untuk menjaga konsistensi perubahan pemesanan, stok, dan notifikasi terkait. Backend Node di `functions/` merupakan arsip untuk pengujian dan pembandingan, bukan layanan yang wajib dijalankan saat menggunakan aplikasi saat ini.
+
+## Struktur Proyek
+
+```text
+PapiKost/
+|-- android/                 # Konfigurasi dan build Android
+|-- assets/                  # Gambar, ikon, animasi
+|-- lib/
+|   |-- core/                # Konfigurasi, router, service, tema, widget
+|   |-- data/                # Model dan repository
+|   |-- features/            # Modul autentikasi, penyewa, pemilik, admin, dll.
+|   `-- main.dart             # Entry point aplikasi
+|-- test/                    # Pengujian Flutter
+|-- firebase_tests/          # Pengujian Firestore dan workflow
+|-- functions/               # Backend lama untuk pembandingan dan tes
+|-- tool/                    # Alat pengujian
+|-- web/                     # Konfigurasi Flutter Web
+|-- firestore.rules          # Aturan akses database
+|-- firestore.indexes.json   # Indeks Firestore
+|-- firebase.json            # Konfigurasi deployment Firebase
+|-- pubspec.yaml             # Dependensi dan aset Flutter
+|-- PROGRESS.md              # Catatan pengembangan dan pengujian
+`-- README.md                # Dokumentasi proyek
+```
+
+## Menjalankan Source Code
+
+### Prasyarat
+
+- Flutter SDK yang kompatibel dengan Dart `^3.10.7` (SDK Flutter 3.47.2 tercatat pada build terakhir dalam laporan proyek).
+- Android Studio atau VS Code dengan Android SDK untuk menjalankan Android.
+- Perangkat Android atau emulator; Chrome untuk pengujian Web.
+- Konfigurasi Firebase dan Cloudinary yang sesuai. Akses pengelolaan layanan diberikan hanya kepada pengelola yang berwenang.
+
+```bash
+git clone https://github.com/fadlyhudayaaja/PapiKost.git
+cd PapiKost
+flutter pub get
+flutter devices
+flutter run -t lib/main.dart
+```
+
+Untuk menjalankan pada Chrome:
+
+```bash
+flutter run -d chrome -t lib/main.dart
+```
+
+### Build Android Release
+
+```bash
+flutter pub get
+flutter build apk --release
+```
+
+Hasil build: `build/app/outputs/flutter-apk/app-release.apk`.
+
+Untuk distribusi resmi, gunakan keystore pemilik yang sesuai dan konfigurasi `android/key.properties` lokal. Tanpa konfigurasi tersebut, proyek saat ini menggunakan sertifikat debug sebagai fallback untuk build mode release. Jangan memasukkan keystore, kata sandi, atau file `.env` ke repository.
+
+## Pengujian dan Status Pengembangan
+
+Berdasarkan catatan [PROGRESS.md](PROGRESS.md), penerimaan produksi pada 7 Desember 2026 mencatat 12 dari 12 kelompok fitur telah tervalidasi melalui kombinasi pengujian Web dan Android, termasuk pengujian admin melalui Web. Build APK mode release pada tanggal tersebut juga tercatat berhasil. Catatan ini bukan jaminan bahwa setiap kombinasi input atau APK GitHub terbaru telah diuji ulang.
+
+| Kelompok pengujian | Status menurut laporan proyek |
+| --- | --- |
+| Foto publik, bukti properti, dan metadata media | Lulus |
+| KTP/KK dan peninjauan admin | Lulus |
+| Pengelolaan akun admin | Lulus |
+| Pemesanan solo dan patungan | Lulus |
+| Pengelolaan stok dan Kamar Saya | Lulus |
+| Tiket kerusakan dan notifikasi | Lulus |
+| Navigasi halaman pemilik | Lulus |
+| PapiBot | Lulus |
+
+```bash
+flutter analyze
+flutter test --concurrency=2
+```
+
+Pengujian Firebase pada emulator (Windows PowerShell, JDK 21+, Node.js, Firebase CLI):
+
+```powershell
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
 npm.cmd ci --prefix firebase_tests
 npm.cmd ci --prefix functions
 firebase.cmd emulators:exec --config firebase.test.json --project demo-papikost --only firestore "npm.cmd test --prefix firebase_tests"
 ```
 
+<<<<<<< HEAD
 Uji integrasi berikut menjalankan repository Flutter yang sama melalui Chrome headless dengan akun sintetis pada emulator khusus. Untuk menyertakan dua unggahan nyata berisi gambar uji terenkripsi, tambahkan `--dart-define=SPARK_LIVE_DEMO_UPLOAD=true` pada perintah build dan set `$env:SPARK_LIVE_DEMO_UPLOAD='1'` sebelum menjalankan emulator. Mode ini memeriksa kedua metadata, login ulang, review admin serta akses owner solo dan patungan. Pengujian biasa dapat berjalan tanpa mengunggah ke Cloudinary. `CHROME_EXECUTABLE` dapat menunjuk ke executable Chrome lokal. Berkas web uji hanya dilayani di loopback selama pengujian.
 
 ```powershell
@@ -87,3 +281,18 @@ flutter build apk --release --dart-define=CLOUDINARY_UPLOAD_PRESET=nama_preset_p
 Artefak berada di `build/app/outputs/flutter-apk/app-release.apk`. Tanpa konfigurasi signing pemilik, build lokal menggunakan sertifikat debug. Arsip tahap sebelumnya di `rollback/` dan `functions/` tidak digunakan oleh APK.
 
 APK uji 6 Desember 2026 berukuran 68,1 MB dan memakai sertifikat Android Debug. SHA-256 `058080B17E432298353FC65A45F487C9827AE8061EB093717E6670D61C207B9F` cocok dengan paket utama yang terpasang di Infinix X6728. Skenario produksi memakai data sintetis pada Flutter Web dan paket QA Android terpisah. Tabel penerimaan di akhir PROGRESS.md mencatat cakupan per role, termasuk pengujian admin yang masih tertunda.
+=======
+Gunakan data sintetis dan emulator khusus pengujian. Jangan mengosongkan basis data produksi. Rincian pengujian, keterbatasan, dan konfigurasi rilis terdapat dalam [PROGRESS.md](PROGRESS.md) dan [Dokumentasi pengujian Firebase](firebase_tests/README.md).
+
+## Keamanan dan Batasan Sistem
+
+- Akses data dibatasi melalui Firebase Authentication dan Firestore Rules.
+- Dokumen identitas baru dan dokumen verifikasi tertentu dienkripsi di perangkat menggunakan AES-256-GCM. Metadata media dan URL Cloudinary dokumen tersebut merujuk pada ciphertext; akses kunci dekripsi harus dibatasi.
+- Foto publik, termasuk lampiran tiket tertentu, tidak memiliki perlindungan yang sama dengan dokumen terenkripsi. Hindari memasukkan data pribadi dalam foto publik.
+- Preset unggahan unsigned Cloudinary dapat digunakan oleh pihak yang mengetahui namanya; batas ukuran dan kontrol kuota di sisi layanan perlu diperiksa. Firebase Rules tidak mengendalikan akses langsung ke preset Cloudinary.
+- Notifikasi menggunakan inbox Firestore. Ketika semua klien tertutup, tidak ada jaminan pembaruan stok kedaluwarsa atau notifikasi otomatis dari server.
+- Penangguhan akun membatasi akses melalui Rules, tetapi tidak menghapus permanen akun Authentication. Penghapusan permanen memerlukan prosedur operator.
+- Pemesanan patungan bukan layanan pembayaran bersama; versi ini tidak menyediakan alur bukti pembayaran.
+- PapiBot dapat beralih ke katalog Firestore jika model AI tidak tersedia atau kuota habis.
+- Pengujian APK yang baru dipublikasikan dan skenario laptop dimatikan perlu dipastikan sebelum live demo; laporan sebelumnya belum mencakup skenario tersebut.
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322

@@ -144,10 +144,14 @@ void main() {
       expect(update['reviewedAt'], isA<FieldValue>());
       expect(update['rejectionReason'], isNull);
       verify(
+<<<<<<< HEAD
         () => transaction.update(ownerRef, {
           'isVerified': true,
           'verificationStatus': 'TERVERIFIKASI',
         }),
+=======
+        () => transaction.update(ownerRef, {'isVerified': true}),
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
       ).called(1);
       verify(
         () => firestore.runTransaction<void>(

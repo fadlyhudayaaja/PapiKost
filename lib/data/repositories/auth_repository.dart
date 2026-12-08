@@ -24,7 +24,10 @@ class AuthRepository {
   final AuthService _auth;
   final FirestoreService _store;
   static const _timeout = Duration(seconds: 20);
+<<<<<<< HEAD
   final _publishedDirectories = <String>{};
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
 
   Future<UserModel> login({
     required String email,
@@ -129,9 +132,13 @@ class AuthRepository {
         'Hubungkan ke internet untuk memeriksa profil akun.',
       );
     }
+<<<<<<< HEAD
     final profile = _decodeProfile(user.uid, doc.data());
     _publishDirectory(profile);
     return profile;
+=======
+    return _decodeProfile(user.uid, doc.data());
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   }
 
   Future<UserModel> _readProfile(String uid) async {
@@ -142,6 +149,7 @@ class AuthRepository {
     return _decodeProfile(uid, document.data());
   }
 
+<<<<<<< HEAD
   /// Mendaftarkan renter terverifikasi ke direktori pencarian teman patungan
   /// (hanya uid + nama) tanpa membuka dokumen identitas mereka.
   void _publishDirectory(UserModel profile) {
@@ -165,6 +173,8 @@ class AuthRepository {
     }
   }
 
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   Stream<UserModel> watchProfile(String uid) {
     late StreamController<UserModel> controller;
     StreamSubscription<User?>? session;
@@ -188,9 +198,13 @@ class AuthRepository {
               .listen((doc) {
                 if (_auth.currentUser?.uid != uid) return;
                 try {
+<<<<<<< HEAD
                   final profile = _decodeProfile(uid, doc.data());
                   _publishDirectory(profile);
                   controller.add(profile);
+=======
+                  controller.add(_decodeProfile(uid, doc.data()));
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
                 } catch (error, stack) {
                   controller.addError(error, stack);
                 }
@@ -310,6 +324,17 @@ class AuthRepository {
   Future<void> logout() => _auth.signOut();
 
   static String errorMessage(Object error) {
+<<<<<<< HEAD
+=======
+    // ignore: avoid_print
+    print('[AuthRepository] error type: ${error.runtimeType} | $error');
+    if (error is FirebaseException) {
+      // ignore: avoid_print
+      print(
+        '[AuthRepository] FirebaseException code: ${error.code} | plugin: ${error.plugin}',
+      );
+    }
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     if (error is AuthFailure) return error.message;
     if (error is TimeoutException) {
       return 'Koneksi terlalu lama. Periksa internet lalu coba lagi.';

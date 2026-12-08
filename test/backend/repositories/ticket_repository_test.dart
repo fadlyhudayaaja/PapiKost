@@ -40,9 +40,15 @@ void main() {
   late _User user;
   late _Firestore firestore;
   late _Transaction transaction;
+<<<<<<< HEAD
   late _Collection ticketCollection, reservationCollection, bookingCollection;
   late _Document ticketDoc, userDoc, reservationDoc, bookingDoc;
   late _Snapshot ticketSnapshot, userSnapshot, reservationSnapshot, bookingSnapshot;
+=======
+  late _Collection ticketCollection, reservationCollection;
+  late _Document ticketDoc, userDoc, reservationDoc;
+  late _Snapshot ticketSnapshot, userSnapshot, reservationSnapshot;
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   late TicketRepository repository;
   setUpAll(() {
     registerFallbackValue(Duration.zero);
@@ -58,7 +64,10 @@ void main() {
     transaction = _Transaction();
     ticketCollection = _Collection();
     reservationCollection = _Collection();
+<<<<<<< HEAD
     bookingCollection = _Collection();
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     final users = _Collection(), notices = _Collection();
     final notice = _Document();
     when(() => firestore.collection('notifications')).thenReturn(notices);
@@ -69,11 +78,17 @@ void main() {
     ticketDoc = _Document();
     userDoc = _Document();
     reservationDoc = _Document();
+<<<<<<< HEAD
     bookingDoc = _Document();
     ticketSnapshot = _Snapshot();
     userSnapshot = _Snapshot();
     reservationSnapshot = _Snapshot();
     bookingSnapshot = _Snapshot();
+=======
+    ticketSnapshot = _Snapshot();
+    userSnapshot = _Snapshot();
+    reservationSnapshot = _Snapshot();
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     repository = TicketRepository(auth: auth, firestore: firestore);
     when(() => auth.currentUser).thenReturn(user);
     when(() => user.uid).thenReturn(testUser.id);
@@ -83,10 +98,13 @@ void main() {
     when(
       () => firestore.collection('reservations'),
     ).thenReturn(reservationCollection);
+<<<<<<< HEAD
     when(() => firestore.collection('bookings')).thenReturn(bookingCollection);
     when(() => bookingCollection.doc(any())).thenReturn(bookingDoc);
     when(() => bookingDoc.id).thenReturn('booking-id');
     when(() => bookingSnapshot.exists).thenReturn(false);
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     when(() => ticketCollection.doc()).thenReturn(ticketDoc);
     when(() => ticketCollection.doc(testTicket.id)).thenReturn(ticketDoc);
     when(() => ticketDoc.id).thenReturn(testTicket.id);
@@ -97,7 +115,10 @@ void main() {
       (ticketDoc, ticketSnapshot),
       (userDoc, userSnapshot),
       (reservationDoc, reservationSnapshot),
+<<<<<<< HEAD
       (bookingDoc, bookingSnapshot),
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     ]) {
       when(() => transaction.get(pair.$1)).thenAnswer((_) async => pair.$2);
     }
@@ -107,7 +128,10 @@ void main() {
     ).thenReturn({...testReservation.toJson(), 'status': 'APPROVED'});
     when(() => ticketSnapshot.data()).thenReturn(testTicket.toJson());
     when(() => ticketSnapshot.exists).thenReturn(true);
+<<<<<<< HEAD
     when(() => reservationSnapshot.exists).thenReturn(true);
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     when(
       () => transaction.set<Map<String, dynamic>>(ticketDoc, any()),
     ).thenReturn(transaction);
@@ -184,6 +208,7 @@ void main() {
       expect(data['ownerNote'], isNull);
     },
   );
+<<<<<<< HEAD
   test(
     'split creation writes the group ticket schema used by booking rules',
     () async {
@@ -224,6 +249,8 @@ void main() {
       expect(data.containsKey('imageUrls'), isFalse);
     },
   );
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   test('signed-out users cannot submit tickets', () async {
     when(() => auth.currentUser).thenReturn(null);
     await expectLater(create(), throwsA(isA<AuthFailure>()));
@@ -242,7 +269,10 @@ void main() {
         },
         null,
       ]) {
+<<<<<<< HEAD
         when(() => reservationSnapshot.exists).thenReturn(data != null);
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         when(() => reservationSnapshot.data()).thenReturn(data);
         await expectLater(create(), throwsA(isA<AuthFailure>()));
       }
@@ -383,6 +413,7 @@ void main() {
         () => reservationCollection.where('renterId', isEqualTo: testUser.id),
       ).thenReturn(query);
       when(() => query.get(any())).thenAnswer((_) async => snapshot);
+<<<<<<< HEAD
       final bookingQuery = _Query(), bookingSnapshotData = _QuerySnapshot();
       when(
         () => bookingCollection.where(
@@ -406,6 +437,8 @@ void main() {
         () => bookingQuery.get(any()),
       ).thenAnswer((_) async => bookingSnapshotData);
       when(() => bookingSnapshotData.docs).thenReturn(const []);
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
       when(() => snapshot.docs).thenReturn([pending, approved]);
       when(() => pending.id).thenReturn('pending-a');
       when(() => pending.data()).thenReturn(testReservation.toJson());

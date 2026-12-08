@@ -38,7 +38,11 @@ class _ReservationFormPageState extends State<ReservationFormPage> {
     decimalDigits: 0,
   );
   DateTime _start = DateTime.now().add(const Duration(days: 7));
+<<<<<<< HEAD
   bool _looking = false, _submitting = false, _registered = false;
+=======
+  bool _looking = false, _submitting = false;
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   int get _count => 1 + _friends.length;
   int? get _months => int.tryParse(_duration.text);
   bool get _validMonths =>
@@ -47,6 +51,7 @@ class _ReservationFormPageState extends State<ReservationFormPage> {
   double get _share => widget.kost.pricePerMonth / _count;
 
   @override
+<<<<<<< HEAD
   void initState() {
     super.initState();
     if (widget.isSplitBill) _ensureRegistered();
@@ -64,6 +69,8 @@ class _ReservationFormPageState extends State<ReservationFormPage> {
   }
 
   @override
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
   void dispose() {
     _email.dispose();
     _emailFocus.dispose();
@@ -113,9 +120,13 @@ class _ReservationFormPageState extends State<ReservationFormPage> {
     } catch (e) {
       if (mounted) {
         _message(
+<<<<<<< HEAD
           e is AuthFailure
               ? e.message
               : 'Pencarian teman gagal. Coba lagi.',
+=======
+          e is AuthFailure ? e.message : 'Pencarian teman gagal. Coba lagi.',
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         );
       }
     } finally {
@@ -160,6 +171,7 @@ class _ReservationFormPageState extends State<ReservationFormPage> {
           start: _start,
         ),
       );
+<<<<<<< HEAD
     } on AuthFailure catch (e) {
       if (mounted) _message(e.message);
     } catch (e, st) {
@@ -169,6 +181,16 @@ class _ReservationFormPageState extends State<ReservationFormPage> {
         return true;
       }());
       _message('Pengajuan gagal. Periksa koneksi lalu coba lagi.');
+=======
+    } catch (e) {
+      if (mounted) {
+        _message(
+          e is AuthFailure
+              ? e.message
+              : 'Pengajuan gagal. Periksa riwayat lalu coba lagi.',
+        );
+      }
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -203,6 +225,38 @@ class _ReservationFormPageState extends State<ReservationFormPage> {
               subtitle: Text(widget.kost.address),
             ),
             if (widget.isSplitBill) ...[
+<<<<<<< HEAD
+=======
+              TextButton(
+                onPressed: () async {
+                  try {
+                    await context
+                        .read<BookingRepository>()
+                        .publishDirectoryEntry();
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Teman dapat mengundang Anda dengan email akun.',
+                          ),
+                        ),
+                      );
+                    }
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Gagal mengaktifkan undangan. Periksa verifikasi akun dan koneksi.',
+                          ),
+                        ),
+                      );
+                    }
+                  }
+                },
+                child: const Text('Izinkan teman menemukan saya lewat email'),
+              ),
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
               const SizedBox(height: 16),
               Text(
                 'Tambahkan Teman Sekamar',

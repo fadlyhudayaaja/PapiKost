@@ -120,9 +120,12 @@ service cloud.firestore {
       allow get: if isSelf() && (resource == null || resource.data.get('isActive',true));
       // Dashboard manajemen pengguna hanya dapat dibaca admin.
       allow get, list: if hasRole('ADMIN');
+<<<<<<< HEAD
       // Profil pengguna lain tidak boleh dibaca langsung karena dokumen user
       // memuat referensi identitas tersegel. Pencarian teman patungan memakai
       // koleksi roommateDirectory yang hanya berisi uid dan nama.
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
 
       allow create: if isSelf() && validProfile() && validInitialFields()
         && !exists(/databases/$(database)/documents/removedAccounts/$(userId))
@@ -186,6 +189,7 @@ service cloud.firestore {
       allow update: if hasRole('ADMIN') && reviewsApplicant();
       allow update: if hasRole('ADMIN') && resource.data.role == 'OWNER'
         && resource.data.isVerified == false && validProfile()
+<<<<<<< HEAD
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['isVerified', 'verificationStatus'])
         && request.resource.data.isVerified == true
@@ -195,6 +199,9 @@ service cloud.firestore {
         && resource.data.isVerified == false && validProfile()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isVerified'])
         && request.resource.data.isVerified == false
+=======
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isVerified'])
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         && verifiesOwner();
     }
 
@@ -557,10 +564,13 @@ service cloud.firestore {
       allow get: if eligible(request.auth.uid) && (resource == null || eligible(resource.data.uid));
       allow create, update: if eligible(request.auth.uid) && email == request.auth.token.email.lower()
         && request.resource.data == {'uid':request.auth.uid,'nama':get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name};
+<<<<<<< HEAD
       allow create, update: if hasRole('ADMIN')
         && request.resource.data.keys().hasOnly(['uid', 'nama'])
         && request.resource.data.uid is string && request.resource.data.nama is string
         && getAfter(/databases/$(database)/documents/users/$(request.resource.data.uid)).data.get('verificationStatus','') == 'TERVERIFIKASI';
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
       allow delete: if activeAccount() && resource.data.uid == request.auth.uid;
     }
     match /users/{uid}/bookingLocks/{room} {
@@ -614,7 +624,12 @@ service cloud.firestore {
       function validMember(b,i) {
         let uid=b.roommateUids[i];
         let p=get(/databases/$(database)/documents/users/$(uid)).data;
+<<<<<<< HEAD
         return eligible(uid) && b.roommates[i] == {'uid':uid,'nama':p.name};
+=======
+        return eligible(uid) && b.roommates[i] == {'uid':uid,'nama':p.name}
+          && get(/databases/$(database)/documents/roommateDirectory/$(p.email.lower())).data.uid == uid;
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
       }
       function members(b) {
         return eligible(b.mainRenterId) && validMember(b,0) && (b.roommateUids.size()<2 || validMember(b,1))
@@ -631,7 +646,11 @@ service cloud.firestore {
           && b.ownerId == k.ownerId && get(/databases/$(database)/documents/users/$(k.ownerId)).data.get('isActive',true)
           && b.mainRenterName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
           && k.verificationStatus == 'ACC' && k.availableRooms > 0 && k.isSplitBillAvailable
+<<<<<<< HEAD
           && b.roommateUids is list && count >= 1 && count <= 3 && count+1 <= k.get('kapasitas',4) && b.roommateUids.toSet().size()==count
+=======
+          && b.roommateUids is list && count >= 1 && count <= 3 && count+1 <= k.kapasitas && b.roommateUids.toSet().size()==count
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
           && !(b.mainRenterId in b.roommateUids) && b.roommates is list && b.roommates.size()==count && members(b)
           && b.namaKost == k.name && b.fotoKamar == (k.imageUrls.size()>0?k.imageUrls[0]:'')
           && b.hargaDasar == k.pricePerMonth && b.hargaPerOrang == float(k.pricePerMonth) / (count + 1)
@@ -823,6 +842,7 @@ service cloud.firestore {
       }
       function linkedToApprovedReservation() {
         let data = request.resource.data;
+<<<<<<< HEAD
         let renter = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
         let reservationDoc = get(/databases/$(database)/documents/reservations/$(data.reservationId));
         let isSoloReservation = reservationDoc.data != null
@@ -846,6 +866,17 @@ service cloud.firestore {
         return hasRole('RENTER') && data.renterId == request.auth.uid
           && data.renterName == renter.name
           && (isSoloReservation || isSplitBooking);
+=======
+        let reservation = get(/databases/$(database)/documents/reservations/$(data.reservationId)).data;
+        let renter = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+        return hasRole('RENTER') && data.renterId == request.auth.uid
+          && data.renterName == renter.name
+          && reservation.status == 'APPROVED' && reservation.renterId == request.auth.uid
+          && (reservation.get('checkOutDate', null) == null ||
+            (reservation.checkInDate <= request.time && request.time < reservation.checkOutDate))
+          && data.ownerId == reservation.ownerId && data.kostId == reservation.kostId
+          && data.kostName == reservation.kostName;
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
       }
       function currentResident(bookingId) {
         let b = get(/databases/$(database)/documents/bookings/$(bookingId)).data;

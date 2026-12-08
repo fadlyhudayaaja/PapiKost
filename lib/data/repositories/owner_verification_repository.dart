@@ -210,10 +210,14 @@ class OwnerVerificationRepository {
         'reviewedAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+<<<<<<< HEAD
       transaction.update(ownerRef, {
         'isVerified': approve,
         if (approve) 'verificationStatus': 'TERVERIFIKASI',
       });
+=======
+      transaction.update(ownerRef, {'isVerified': approve});
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     }, timeout: _timeout);
   }
 

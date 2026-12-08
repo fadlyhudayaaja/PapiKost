@@ -39,11 +39,19 @@ class NotificationRepository {
           final d = doc.data();
           return AccountNotice(
             doc.id,
+<<<<<<< HEAD
             d['title'] as String? ?? '',
             d['message'] as String? ?? '',
             d['isRead'] == true,
             (d['createdAt'] as Timestamp?)?.toDate(),
             d['type'] as String? ?? '',
+=======
+            d['title'] as String,
+            d['message'] as String,
+            d['isRead'] == true,
+            (d['createdAt'] as Timestamp?)?.toDate(),
+            d['type'] as String,
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
             d['referenceId'] as String?,
             d['inviteStatus'] as String?,
             d['hargaPerOrang'] as num?,

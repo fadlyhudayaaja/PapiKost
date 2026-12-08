@@ -156,7 +156,10 @@ class RenterTicketProvider extends ChangeNotifier {
   Future<TicketModel?> createTicket({
     String? requestId,
     required String reservationId,
+<<<<<<< HEAD
     bool split = false,
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
     required String title,
     required String description,
     required String category,
@@ -168,7 +171,10 @@ class RenterTicketProvider extends ChangeNotifier {
       () => _repository.createTicket(
         requestId: requestId,
         reservationId: reservationId,
+<<<<<<< HEAD
         split: split,
+=======
+>>>>>>> 70265f373e1598a3d03bf912c7b29f738aefd322
         title: title,
         description: description,
         category: category,
