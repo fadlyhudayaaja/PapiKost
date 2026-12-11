@@ -1,0 +1,82 @@
+name: papikost_mobile
+description: "PapiKost Mobile - Aplikasi Pencarian dan Manajemen Kost"
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # UI & Icons
+  cupertino_icons: ^1.0.8
+  google_fonts: ^6.2.1
+  shimmer: ^3.0.0
+  cached_network_image: ^3.4.1
+  smooth_page_indicator: ^1.1.0
+
+  # State Management
+  provider: ^6.1.2
+
+  # Networking
+  dio: ^5.7.0
+  html: ^0.15.6
+
+  # Storage & Auth
+  flutter_secure_storage: ^9.2.2
+
+  # Utils
+  intl: ^0.19.0
+  equatable: ^2.0.5
+  uuid: ^4.5.1
+
+  # Navigation
+  go_router: ^14.6.2
+
+  # Firebase
+  firebase_core: ^5.1.0
+  firebase_auth: ^7.0.1
+  cloud_firestore: ^7.1.0
+
+  # Photo selection
+  image_picker: ^1.2.4
+  file_selector: ^1.1.0
+  firebase_ai: ^5.2.0
+  firebase_app_check: ^0.5.2
+  cryptography: ^2.9.0
+  image: ^4.13.1
+
+dependency_overrides:
+  # archive 4.7.x introduces zstd multi-threaded FFI files that exhaust Windows
+  # file handles during kernel compilation. Pin to 4.6.0 until upstream fixes it.
+  archive: 4.6.0
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.14.4
+  file: ^7.0.1
+  flutter_cache_manager: ^3.4.5
+  pretty_dio_logger: ^1.4.0
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  firebase_core_platform_interface: ^8.1.1
+  mocktail: ^1.0.5
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/icons/
+    - assets/animations/
+
+flutter_launcher_icons:
+  android: true
+  image_path: assets/images/papikost_logo.png
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: assets/images/papikost_logo.png
+  adaptive_icon_foreground_inset: 27
+  web:
+    generate: true
+    image_path: assets/images/papikost_logo.png
