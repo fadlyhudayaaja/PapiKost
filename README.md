@@ -4,6 +4,12 @@
 
 Proyek Akhir Pemrograman Mobile | Semester Ganjil T.A. 2026/2027 | Program Studi Ilmu Komputer, Universitas Sumatera Utara
 
+| NAMA | NIM |
+| --- | --- |
+| MARULI RICARDO SITANGGANG | 241401005 |
+| FADLY HUDAYA SIMANJUNTAK | 241401017 |
+| RIO JOHANES | 241401020 |
+
 [![Flutter](https://img.shields.io/badge/Flutter-Mobile-02569B?logo=flutter&logoColor=white)](https://flutter.dev/)
 [![Firebase](https://img.shields.io/badge/Firebase-Spark-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Release](https://img.shields.io/badge/Release-v1.0.1-238636)](https://github.com/fadlyhudayaaja/PapiKost/releases/tag/v1.0.1)
