@@ -172,30 +172,6 @@ Artefak berada di `build/app/outputs/flutter-apk/app-release.apk`. Tanpa konfigu
 
 [github.com/fadlyhudayaaja/PapiKost](https://github.com/fadlyhudayaaja/PapiKost)
 
-## Pengganti 20 endpoint
-
-| No. | Endpoint lama | Jalur aplikasi saat ini |
-|---:|---|---|
-| 1 | GET /health | Dihapus dari runtime. Koneksi diuji dengan operasi Auth, Firestore, AI Logic dan Cloudinary yang sebenarnya. |
-| 2 | POST /v1/bookings/lookup | Get dokumen roommateDirectory dengan email tepat. Penyewa terverifikasi mengaktifkan pencarian dari formulir patungan. List direktori ditolak. |
-| 3 | POST /v1/bookings/submit | Solo memakai reservations dan reservationLocks. Patungan memakai transaksi bookings, bookingLocks, kartu biodata pemesan dan undangan. |
-| 4 | POST /v1/bookings/answer | Transaksi penerima mencatat jawabannya sendiri, memperbarui undangan dan meneruskan status sesuai jumlah yang menerima. |
-| 5 | POST /v1/bookings/review | Owner membaca snapshot solo atau kartu biodata peserta patungan yang dibagikan untuk pengajuan terkait. |
-| 6 | POST /v1/bookings/document | Kartu review memuat referensi terenkripsi peserta. Akses server untuk owner terkait diperiksa sebelum dan sesudah dekripsi selama pengajuan menunggu keputusan. |
-| 7 | POST /v1/bookings/decide | Keputusan owner, perubahan stok kost/rooms dan notifikasi dalam transaksi. Keputusan solo tetap di ReservationRepository. |
-| 8 | POST /v1/bookings/report | Tiket patungan dibuat oleh penghuni kamar aktif. ID berasal dari UID dan request ID. |
-| 9 | POST /v1/bookings/advanceTicket | Transaksi owner memeriksa urutan Menunggu, Diproses, Selesai dan memberi tahu pelapor. |
-| 10 | POST /v1/photos/avatar | Unsigned image/upload, folder logis avatar. |
-| 11 | POST /v1/photos/kost | Unsigned image/upload, folder logis kost. |
-| 12 | POST /v1/photos/room | Unsigned image/upload, folder logis room. |
-| 13 | POST /v1/photos/facility | Unsigned image/upload, folder logis facility. |
-| 14 | POST /v1/photos/identity | File dari perangkat. Flutter mengenkripsi KTP, KK dan bukti kepemilikan sebelum unsigned image/upload. |
-| 15 | POST /v1/photos/verification | Form verifikasi properti mengenkripsi KTP, sertifikat dan foto rumah pilihan perangkat dengan AES-256-GCM. |
-| 16 | POST /v1/photos/ticket | Unggah publik opsional untuk foto kerusakan solo. |
-| 17 | POST /v1/photos/roomTicket | Unggah publik opsional untuk foto kerusakan kamar patungan. |
-| 18 | GET /v1/media/{purpose}/{uid}/{file} | Referensi historis tetap tersimpan. Dokumen authenticated asli hanya dapat diperiksa secara manual. |
-| 19 | POST /v1/papibot/chat | FirebaseAI.googleAI melalui firebase_ai, pencarian dan rekomendasi katalog Firestore sebagai fallback. |
-| 20 | DELETE /v1/admin/accounts/{uid} | Admin melakukan suspend/aktifkan kembali lewat transaksi users.isActive. |
 
 ## Kondisi produksi pada 6 Desember 2026
 
